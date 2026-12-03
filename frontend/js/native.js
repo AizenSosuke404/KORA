@@ -3,7 +3,17 @@
 
 const cap = window.Capacitor;
 const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
-const plugin = isNative && typeof cap.registerPlugin === 'function' ? cap.registerPlugin('Kora') : null;
+// Selon la façon dont Capacitor est injecté dans la page, `registerPlugin` peut manquer : on essaie 3 chemins.
+function makePlugin() {
+  if (!isNative) return null;
+  if (typeof cap.registerPlugin === 'function') { try { return cap.registerPlugin('Kora'); } catch { /* on essaie la suite */ } }
+  if (cap.Plugins && cap.Plugins.Kora) return cap.Plugins.Kora;
+  if (typeof cap.nativePromise === 'function') {
+    return new Proxy({}, { get: (_, m) => (m === 'then' ? undefined : (args) => cap.nativePromise('Kora', String(m), args || {})) });
+  }
+  return null;
+}
+const plugin = makePlugin();
 
 async function call(method, args) {
   if (!plugin) throw new Error('Disponible uniquement dans l’app Android');
