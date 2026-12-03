@@ -66,7 +66,15 @@ function makeAuth(cfg, db) {
     const r = await sb('/auth/v1/token?grant_type=password', {
       method: 'POST', headers: { apikey: cfg.supabase.anon }, body: { email, password },
     });
-    if (!r.ok) throw new HttpError(401, 'Email ou mot de passe incorrect');
+    if (!r.ok) {
+      // On journalise la vraie raison (visible dans les Logs Render) sans jamais afficher le mot de passe.
+      const d = r.data || {};
+      const code = d.error_code || d.error || d.code || '';
+      console.error(`[kora] connexion refusée par Supabase : HTTP ${r.status} ${code} ${d.msg || d.message || d.error_description || ''}`.trim());
+      if (code === 'email_not_confirmed') throw new HttpError(401, 'Email non confirmé : confirme le compte dans Supabase (Authentication → Users)');
+      if (r.status === 400 || r.status === 401 || r.status === 422) throw new HttpError(401, 'Email ou mot de passe incorrect');
+      throw new HttpError(502, 'Connexion à Supabase impossible : vérifie SUPABASE_URL et SUPABASE_ANON_KEY dans Render');
+    }
     return tokens(r.data);
   }
 
