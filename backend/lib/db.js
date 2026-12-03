@@ -21,8 +21,7 @@ function makeDb(cfg) {
     if (select) qs.set('select', select);
     const url = `${base}/${table}${qs.toString() ? '?' + qs.toString() : ''}`;
     const headers = {
-      apikey: cfg.supabase.service,
-      Authorization: `Bearer ${cfg.supabase.service}`,
+      ...cfg.supabase.serviceHeaders,
       'Content-Type': 'application/json',
     };
     if (prefer) headers.Prefer = prefer;

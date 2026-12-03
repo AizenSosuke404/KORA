@@ -90,7 +90,7 @@ function makeAuth(cfg, db) {
   async function adminCreateUser({ email, password, display_name }) {
     const r = await sb('/auth/v1/admin/users', {
       method: 'POST',
-      headers: { apikey: cfg.supabase.service, Authorization: `Bearer ${cfg.supabase.service}` },
+      headers: { ...cfg.supabase.serviceHeaders },
       body: { email, password, email_confirm: true, user_metadata: { display_name } },
     });
     if (!r.ok) {
@@ -102,7 +102,7 @@ function makeAuth(cfg, db) {
 
   async function adminListUsers() {
     const r = await sb('/auth/v1/admin/users?per_page=200', {
-      headers: { apikey: cfg.supabase.service, Authorization: `Bearer ${cfg.supabase.service}` },
+      headers: { ...cfg.supabase.serviceHeaders },
     });
     if (!r.ok) throw new HttpError(502, 'Impossible de lister les utilisateurs');
     const users = Array.isArray(r.data) ? r.data : (r.data && r.data.users) || [];

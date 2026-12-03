@@ -53,6 +53,11 @@ function loadConfig(env = process.env) {
       url: trimSlash(env.SUPABASE_URL),
       anon: env.SUPABASE_ANON_KEY || '',
       service: env.SUPABASE_SERVICE_ROLE_KEY || '',
+      // Anciennes clés (JWT eyJ…) : apikey + Bearer. Nouvelles clés (sb_secret_…) : ce ne sont pas des JWT, apikey seule.
+      serviceHeaders: (() => {
+        const k = env.SUPABASE_SERVICE_ROLE_KEY || '';
+        return k.startsWith('sb_') ? { apikey: k } : { apikey: k, Authorization: `Bearer ${k}` };
+      })(),
     },
     r2: {
       accountId: r2Account,
