@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: kora-jarvice
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: node backend/index.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: KORA_TZ
+        value: Africa/Abidjan
+      # Secrets : à renseigner dans le tableau de bord Render (jamais dans Git)
+      - {key: SUPABASE_URL, sync: false}
+      - {key: SUPABASE_ANON_KEY, sync: false}
+      - {key: SUPABASE_SERVICE_ROLE_KEY, sync: false}
+      - {key: GROQ_API_KEY, sync: false}
+      - {key: GEMINI_API_KEY, sync: false}
+      - {key: OPENROUTER_API_KEY, sync: false}
+      - {key: LLM7_API_KEY, sync: false}
+      - {key: R2_ACCOUNT_ID, sync: false}
+      - {key: R2_ACCESS_KEY_ID, sync: false}
+      - {key: R2_SECRET_ACCESS_KEY, sync: false}
+      - {key: R2_BUCKET, sync: false}
+      - key: ALLOWED_ORIGINS
+        value: https://localhost,capacitor://localhost,http://localhost

@@ -1,0 +1,8 @@
+{
+  "appId": "app.kora.jarvis",
+  "appName": "Kora",
+  "webDir": "frontend",
+  "backgroundColor": "#04030b",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false }
+}
