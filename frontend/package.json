@@ -1,0 +1,5 @@
+{
+  "name": "kora-frontend",
+  "private": true,
+  "type": "module"
+}

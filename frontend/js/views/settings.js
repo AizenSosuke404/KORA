@@ -1,0 +1,262 @@
+import * as api from '../api.js';
+import { native } from '../native.js';
+import { h, icon, sheet, toast, confirmDialog, promptDialog, fmtTime, copyText, appBadge } from '../ui.js';
+import { state, displayName, isAdmin, saveSettings, syncNative, refreshPermissions, subscribe, emit, getAppPrefs, setAppPref } from '../state.js';
+
+const THEMES = ['Sombre', 'Clair', 'Auto'];
+// Apps gérées par Kora (même liste que le plugin Android). Affichée telle quelle hors Android.
+const MESSAGING_APPS = ['WhatsApp', 'Messenger', 'Telegram', 'SMS', 'Kalchat'];
+const TONES = ['Amical', 'Professionnel', 'Concis', 'Chaleureux', 'Décontracté'];
+
+const card = (title, ...kids) => h('div', { class: 'glow' }, h('div', { class: 'panel' }, h('div', { class: 'panel-in col' },
+  title ? h('h2', { class: 'sec-title' }, title) : null, ...kids)));
+
+function switchRow(label, hint, on, onToggle) {
+  const sw = h('button', { class: 'switch' + (on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(!!on), 'aria-label': label }, h('i', {}));
+  sw.addEventListener('click', () => onToggle(!sw.classList.contains('on')));
+  return { el: h('div', { class: 'set-row' }, h('div', { class: 'grow' }, h('strong', {}, label), hint ? h('p', { class: 'muted small' }, hint) : null), sw),
+    set(v) { sw.classList.toggle('on', !!v); sw.setAttribute('aria-checked', String(!!v)); } };
+}
+
+function chips(options, current, onPick) {
+  const box = h('div', { class: 'chips' });
+  const paint = (cur) => box.replaceChildren(...options.map((o) => h('button', { class: 'chip' + (cur === o ? ' on' : ''), type: 'button', 'aria-pressed': String(cur === o), onClick: () => { paint(o); onPick(o); } }, o)));
+  paint(current);
+  return box;
+}
+
+export function mountSettings(root, params = {}) {
+  let alive = true;
+  const permsBox = h('div', { class: 'stack' });
+  const permsCard = card(h('span', {}, icon('shield'), ' Autorisations Android'), permsBox);
+
+  // ---------- réponse automatique
+  const auto = switchRow('Réponse automatique', 'Kora répond aux contacts autorisés, même quand l’app est fermée.', state.settings.auto_reply,
+    (v) => saveSettings({ auto_reply: v }).catch(() => auto.set(!v)));
+
+  // ---------- autorisations
+  async function paintPerms() {
+    if (!native.available) {
+      permsBox.replaceChildren(h('p', { class: 'muted' }, 'Les fonctions Android (lecture des notifications, réponse en arrière-plan, bulle flottante, contacts, micro) sont disponibles dans l’application Android de Kora.'));
+      return;
+    }
+    const s = (await refreshPermissions()) || {};
+    if (!alive) return;
+    const row = (ok, label, hint, action, actionLabel = 'Autoriser') => h('div', { class: 'set-row' },
+      h('span', { class: 'dot ' + (ok ? 'ok' : 'warn') }),
+      h('div', { class: 'grow' }, h('strong', {}, label), h('p', { class: 'muted small' }, hint)),
+      ok ? h('span', { class: 'tagpill' }, 'OK') : h('button', { class: 'btn small', type: 'button', onClick: async () => { try { await action(); } catch (e) { toast(e.message, 'error'); } setTimeout(paintPerms, 800); } }, actionLabel));
+    const svc = switchRow('Service d’arrière-plan', 'Garde Kora à l’écoute des notifications (affiche une notification permanente).', s.serviceRunning,
+      async (v) => { try { await (v ? native.startService() : native.stopService()); } catch (e) { toast(e.message, 'error'); } paintPerms(); });
+    const ovl = switchRow('Bulle flottante', 'Petite bulle Kora affichée au-dessus des autres apps.', s.overlayEnabled,
+      async (v) => {
+        if (v && !s.overlay) { toast('Autorise d’abord l’affichage par-dessus les autres apps.', 'info'); ovl.set(false); return; }
+        try { await native.setOverlay(v); } catch (e) { toast(e.message, 'error'); } paintPerms();
+      });
+    permsBox.replaceChildren(
+      row(s.notificationAccess, 'Accès aux notifications', 'Indispensable pour lire les messages reçus.', () => native.openNotificationAccess(), 'Ouvrir'),
+      row(s.overlay, 'Superposition', 'Pour afficher la bulle par-dessus les apps.', () => native.openOverlaySettings(), 'Ouvrir'),
+      row(s.contacts, 'Contacts', 'Pour importer tes contacts.', () => native.requestContacts()),
+      row(s.microphone, 'Microphone', 'Pour la dictée vocale.', () => native.requestMicrophone()),
+      row(s.postNotifications, 'Notifications de Kora', 'Pour afficher l’état du service.', () => native.requestPostNotifications()),
+      row(s.batteryUnrestricted, 'Batterie sans restriction', 'Évite qu’Android n’arrête Kora en arrière-plan.', () => native.openBatterySettings(), 'Ouvrir'),
+      svc.el, ovl.el,
+      h('button', { class: 'btn ghost small', type: 'button', onClick: () => native.openAppSettings().catch(() => {}) }, 'Paramètres Android de l’app'));
+  }
+
+  // ---------- apps de messagerie compatibles
+  const appsBox = h('div', { class: 'stack' });
+  const appsCard = card(h('span', {}, icon('chat'), ' Apps de messagerie'),
+    h('p', { class: 'muted small' }, 'Kora ne répond que dans les apps activées ici, et seulement aux contacts autorisés. Jamais dans les groupes, et seulement si la notification propose « Répondre ».'),
+    appsBox);
+  async function paintApps() {
+    const prefs = getAppPrefs();
+    let list = await native.apps();
+    if (!alive) return;
+    const fromNative = list.length > 0;
+    // L'état natif fait foi : on le recopie localement pour que les prochaines synchronisations ne l'écrasent pas.
+    if (fromNative) for (const a of list) if (!(a.name in prefs)) setAppPref(a.name, a.enabled);
+    if (!fromNative) list = MESSAGING_APPS.map((name) => ({ name, installed: null, enabled: prefs[name] !== false }));
+    const s = native.available ? await native.status() : null;
+    if (!alive) return;
+    const rows = list.map((a) => {
+      const hint = a.installed === null ? 'Disponible dans l’app Android' : a.installed ? 'Installée sur ce téléphone' : 'Non installée sur ce téléphone';
+      const sw = h('button', { class: 'switch' + (a.enabled ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(!!a.enabled),
+        'aria-label': `Réponse automatique dans ${a.name}`, disabled: !native.available }, h('i', {}));
+      sw.addEventListener('click', async () => {
+        const on = !sw.classList.contains('on');
+        sw.classList.toggle('on', on); sw.setAttribute('aria-checked', String(on));
+        setAppPref(a.name, on);
+        try { await syncNative(); } catch (e) { toast(e.message, 'error'); }
+      });
+      return h('div', { class: 'set-row' }, appBadge(a.name),
+        h('div', { class: 'grow' }, h('strong', {}, a.name), h('p', { class: 'muted small' }, hint)),
+        sw);
+    });
+    const warn = s && !s.notificationAccess
+      ? h('div', { class: 'set-row' }, h('span', { class: 'dot warn' }),
+        h('div', { class: 'grow' }, h('strong', {}, 'Accès aux notifications requis'), h('p', { class: 'muted small' }, 'Sans lui, Kora ne voit aucun message.')),
+        h('button', { class: 'btn small', type: 'button', onClick: () => native.openNotificationAccess().catch((e) => toast(e.message, 'error')) }, 'Ouvrir'))
+      : null;
+    appsBox.replaceChildren(...(warn ? [warn] : []), ...rows);
+  }
+
+  // ---------- apparence
+  const zen = switchRow('Mode Zen', 'Calme les effets lumineux de l’interface.', state.settings.zen, (v) => saveSettings({ zen: v }).catch(() => zen.set(!v)));
+  const appearance = card(h('span', {}, icon('moon'), ' Apparence'),
+    chips(THEMES, state.settings.theme, (t) => saveSettings({ theme: t }).catch(() => {})), zen.el);
+
+  // ---------- IA
+  const models = ['Auto', ...(state.config.providers || []).map((p) => p.label)];
+  const ai = card(h('span', {}, icon('bolt'), ' Intelligence'),
+    h('p', { class: 'muted small' }, 'Modèle'),
+    chips(models, state.settings.model, (m) => saveSettings({ model: m }).catch(() => {})),
+    h('p', { class: 'muted small' }, 'Ton de Kora'),
+    chips(TONES, TONES.includes(state.settings.tone) ? state.settings.tone : null, (t) => saveSettings({ tone: t }).catch(() => {})));
+
+  // ---------- règles & mémoire
+  function listEditor(kind, field, label, placeholder) {
+    const list = h('div', { class: 'stack' });
+    let items = [];
+    const paint = () => list.replaceChildren(...(items.length ? items.map((it) => h('div', { class: 'set-row' },
+      h('span', { class: 'grow' }, it[field]),
+      h('button', { class: 'icon-btn tiny', type: 'button', 'aria-label': 'Supprimer', onClick: async () => {
+        try { await api.del(`/api/${kind}/${it.id}`); items = items.filter((x) => x !== it); paint(); } catch (e) { toast(e.message, 'error'); }
+      } }, icon('trash')))) : [h('p', { class: 'muted small' }, 'Rien pour l’instant.')]));
+    const input = h('input', { class: 'input', placeholder, maxlength: '500', 'aria-label': label });
+    const form = h('form', { class: 'composer-lite', onSubmit: async (e) => {
+      e.preventDefault();
+      const v = input.value.trim(); if (!v) return;
+      try { items.push(await api.post(`/api/${kind}`, { [field]: v })); input.value = ''; paint(); } catch (ex) { toast(ex.message, 'error'); }
+    } }, input, h('button', { class: 'send-btn', type: 'submit', 'aria-label': 'Ajouter' }, icon('plus')));
+    api.get(`/api/${kind}`).then((r) => { items = r[kind]; if (alive) paint(); }).catch((e) => toast(e.message, 'error'));
+    paint();
+    return [list, form];
+  }
+  const rules = card(h('span', {}, icon('check'), ' Règles de Kora'),
+    h('p', { class: 'muted small' }, 'Ex. « Ne réponds jamais avant 8h », « Tutoie toujours ». Appliquées au chat et aux réponses automatiques.'),
+    ...listEditor('rules', 'text', 'Nouvelle règle', 'Nouvelle règle…'));
+  const memories = card(h('span', {}, icon('layers'), ' Mémoire'),
+    h('p', { class: 'muted small' }, 'Ce que Kora sait de toi. Utilisée dans le chat uniquement, jamais dans les réponses aux contacts.'),
+    ...listEditor('memories', 'content', 'Nouveau souvenir', 'Retenir une information…'));
+
+  // ---------- données & stockage
+  const usageBox = h('div', { class: 'stack' });
+  const RET = [['0', 'Tout garder'], ['30', '30 jours'], ['90', '90 jours'], ['180', '6 mois']];
+  async function loadUsage() {
+    try {
+      const u = await api.get('/api/data/usage');
+      if (!alive) return;
+      usageBox.replaceChildren(
+        h('div', { class: 'kv' }, h('span', {}, 'Conversations / messages'), h('strong', {}, `${u.conversations} / ${u.messages}`)),
+        h('div', { class: 'kv' }, h('span', {}, 'Historique des réponses auto'), h('strong', {}, String(u.activity))),
+        h('div', { class: 'kv' }, h('span', {}, 'Tâches terminées'), h('strong', {}, String(u.tasks_done))),
+        h('div', { class: 'kv' }, h('span', {}, 'Fichiers joints'), h('strong', {}, String(u.files))));
+    } catch { /* ignoré */ }
+  }
+  async function purge(target, days, label) {
+    if (!await confirmDialog(`${label} Cette action est définitive.`, { ok: 'Supprimer', danger: true })) return;
+    try { await api.post('/api/data/purge', { target, older_than_days: days }); toast('Espace libéré.', 'ok'); loadUsage(); } catch (e) { toast(e.message, 'error'); }
+  }
+  const retChips = h('div', { class: 'chips' });
+  const paintRet = () => retChips.replaceChildren(...RET.map(([d, l]) => h('button', { class: 'chip' + (String(state.settings.retention_days || 0) === d ? ' on' : ''), type: 'button',
+    onClick: () => saveSettings({ retention_days: Number(d) }).then(paintRet).catch(() => {}) }, l)));
+  paintRet();
+  const dataCard = card(h('span', {}, icon('layers'), ' Données & stockage'),
+    h('p', { class: 'muted small' }, 'Libère de l’espace dans la base. Les fichiers joints aux conversations supprimées sont effacés aussi. Tes règles, souvenirs et contacts ne sont jamais touchés.'),
+    usageBox,
+    h('p', { class: 'muted small' }, 'Suppression automatique des conversations et de l’historique plus anciens que :'), retChips,
+    h('div', { class: 'stack' },
+      h('button', { class: 'btn block', type: 'button', onClick: () => purge('activity', 0, 'Supprimer tout l’historique des réponses automatiques ?') }, 'Vider l’historique des réponses auto'),
+      h('button', { class: 'btn block', type: 'button', onClick: () => purge('tasks_done', 0, 'Supprimer toutes les tâches terminées ?') }, 'Supprimer les tâches terminées'),
+      h('button', { class: 'btn block', type: 'button', onClick: () => purge('chats', 30, 'Supprimer les conversations de plus de 30 jours ?') }, 'Conversations de plus de 30 jours'),
+      h('button', { class: 'btn block danger', type: 'button', onClick: () => purge('chats', 0, 'Supprimer TOUTES les conversations et leurs fichiers ?') }, 'Supprimer toutes les conversations')));
+
+  // ---------- appareils
+  const devBox = h('div', { class: 'stack' });
+  let devices = [];
+  function showToken(token) {
+    sheet({ title: 'Jeton de l’appareil', body: h('div', { class: 'stack' },
+      h('p', {}, 'Copie ce jeton maintenant : il ne sera plus affiché.'),
+      h('code', { class: 'token' }, token),
+      h('button', { class: 'btn primary block', type: 'button', onClick: async () => toast((await copyText(token)) ? 'Copié' : 'Copie impossible') }, icon('copy'), ' Copier')) });
+  }
+  async function connectPhone() {
+    try {
+      const label = native.available ? 'Ce téléphone' : (await promptDialog('Nom de l’appareil', 'Téléphone', { ok: 'Créer' }));
+      if (!label) return;
+      const r = await api.post('/api/devices', { label });
+      if (native.available) {
+        const { contacts } = await api.get('/api/contacts');
+        await native.syncConfig({ backendUrl: api.apiBase, deviceToken: r.token, autoReply: !!state.settings.auto_reply,
+          contacts: contacts.filter((c) => c.auto_reply).map((c) => ({ name: c.name, app: c.app, phone: c.phone || '' })), apps: getAppPrefs() });
+        try { await native.startService(); } catch { /* l’utilisateur doit d’abord accorder les droits */ }
+        toast('Téléphone connecté.', 'ok');
+        paintPerms();
+      } else showToken(r.token);
+      loadDevices();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+  function paintDevices() {
+    devBox.replaceChildren(...devices.map((d) => h('div', { class: 'set-row' },
+      icon('phone'),
+      h('div', { class: 'grow' }, h('strong', {}, d.label), h('p', { class: 'muted small' }, d.last_seen ? `Vu ${fmtTime(d.last_seen)}` : 'Jamais utilisé')),
+      h('button', { class: 'btn ghost small danger-text', type: 'button', onClick: async () => {
+        if (!await confirmDialog(`Révoquer « ${d.label} » ?`, { ok: 'Révoquer', danger: true })) return;
+        try { await api.del(`/api/devices/${d.id}`); devices = devices.filter((x) => x !== d); paintDevices(); } catch (e) { toast(e.message, 'error'); }
+      } }, 'Révoquer'))),
+    h('button', { class: 'btn block', type: 'button', onClick: connectPhone }, icon('plus'), native.available ? ' Connecter ce téléphone' : ' Créer un jeton appareil'));
+  }
+  async function loadDevices() { try { devices = (await api.get('/api/devices')).devices; } catch { /* ignoré */ } if (alive) paintDevices(); }
+  const devCard = card(h('span', {}, icon('key'), ' Appareils'),
+    h('p', { class: 'muted small' }, 'Un jeton appareil ne permet que la réponse automatique : jamais d’accès à tes conversations.'), devBox);
+
+  // ---------- compte
+  const nameLine = h('strong', {}, displayName());
+  const account = card(h('span', {}, icon('gear'), ' Compte'),
+    h('div', { class: 'set-row' }, h('div', { class: 'grow' }, nameLine, h('p', { class: 'muted small' }, state.me.user.email + (isAdmin() ? ' • administrateur' : ''))),
+      h('button', { class: 'btn ghost small', type: 'button', onClick: async () => {
+        const n = await promptDialog('Ton nom', displayName()); if (!n) return;
+        try { const p = await api.patch('/api/me', { display_name: n }); state.me.profile = { ...state.me.profile, ...p }; nameLine.textContent = n; emit('settings'); } catch (e) { toast(e.message, 'error'); }
+      } }, 'Modifier')),
+    h('button', { class: 'btn ghost block', type: 'button', onClick: async () => { if (await confirmDialog('Se déconnecter ?', { ok: 'Se déconnecter' })) api.logout(); } }, icon('logout'), ' Se déconnecter'));
+
+  // ---------- admin
+  let adminCard = null;
+  if (isAdmin()) {
+    const open = async () => {
+      const body = h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Chargement…'));
+      const s = sheet({ title: 'Utilisateurs', body, wide: true });
+      const render = async () => {
+        let users = [];
+        try { users = (await api.get('/api/admin/users')).users; } catch (e) { body.replaceChildren(h('p', { class: 'form-error' }, e.message)); return; }
+        const email = h('input', { class: 'input', type: 'email', placeholder: 'Email', required: true, autocapitalize: 'none' });
+        const name = h('input', { class: 'input', placeholder: 'Nom affiché', maxlength: '60' });
+        const pass = h('input', { class: 'input', type: 'text', placeholder: 'Mot de passe temporaire (8+)', minlength: '8', required: true, autocomplete: 'off' });
+        body.replaceChildren(
+          ...users.map((u) => h('div', { class: 'set-row' }, h('div', { class: 'grow' }, h('strong', {}, u.display_name || u.email), h('p', { class: 'muted small' }, u.email)), h('span', { class: 'tagpill' }, u.role === 'admin' ? 'admin' : 'invité'))),
+          h('h3', { class: 'sec' }, 'Inviter quelqu’un'),
+          h('form', { class: 'stack', onSubmit: async (e) => {
+            e.preventDefault();
+            try { await api.post('/api/admin/users', { email: email.value, display_name: name.value, password: pass.value }); toast('Compte créé.', 'ok'); render(); } catch (ex) { toast(ex.message, 'error'); }
+          } }, email, name, pass, h('button', { class: 'btn primary block', type: 'submit' }, 'Créer le compte')));
+      };
+      render();
+      return s;
+    };
+    adminCard = card(h('span', {}, icon('users'), ' Administration'), h('button', { class: 'btn block', type: 'button', onClick: open }, 'Gérer les utilisateurs'));
+  }
+
+  const about = h('p', { class: 'muted small center pad' }, 'Kora • assistant personnel privé');
+
+  const view = h('section', { class: 'view' }, h('h1', { class: 'vh' }, 'Paramètres'),
+    card(null, auto.el), permsCard, appsCard, appearance, ai, rules, memories, dataCard, devCard, account, adminCard, about);
+  root.replaceChildren(view);
+
+  paintPerms(); paintApps(); loadDevices(); loadUsage();
+  const unsub = subscribe((t) => { if (t === 'settings') { auto.set(state.settings.auto_reply); zen.set(state.settings.zen); } });
+  if (params.focus === 'perms') setTimeout(() => permsCard.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  const onVis = () => { if (!document.hidden) { paintPerms(); paintApps(); } };
+  document.addEventListener('visibilitychange', onVis);
+  return () => { alive = false; unsub(); document.removeEventListener('visibilitychange', onVis); };
+}
