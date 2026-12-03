@@ -72,11 +72,11 @@ function msgEl(m, isLast) {
   m._body = h('div', { class: 'md' });
   const actions = h('div', { class: 'msg-actions' });
   if (!m.pending && m.content) {
-    actions.append(
+    actions.append(...[
       actionBtn('copy', 'Copier', async () => { toast((await copyText(m.content)) ? 'Copié' : 'Copie impossible'); }),
       tts.supported ? actionBtn('speaker', 'Lire à voix haute', () => { if (tts.speaking) tts.stop(); else tts.speak(m.content); }) : null,
       isLast && !chat.streaming ? actionBtn('refresh', 'Régénérer', () => send('', { regenerate: true })) : null,
-      m.model ? h('span', { class: 'via' }, PROVIDER_LABEL[m.model] || m.model) : null);
+      m.model ? h('span', { class: 'via' }, PROVIDER_LABEL[m.model] || m.model) : null].filter(Boolean)); // append(null) écrirait « null »
   }
   const el = h('article', { class: 'msg bot' },
     h('img', { class: 'avatar-bot', src: 'assets/logo-96.png', alt: '', width: 28, height: 28 }),
@@ -365,8 +365,15 @@ export function mountChat(root, params = {}) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isCoarse()) { e.preventDefault(); form.requestSubmit(); }
     if (e.key === 'Escape') hideSlash();
   });
+  // On ne décroche du bas que si l'utilisateur remonte lui-même. Quand la réponse grandit d'un coup (tableau, long
+  // paragraphe), la distance au bas dépasse 90 px sans que l'utilisateur ait bougé : il ne faut pas lâcher le suivi.
+  let lastTop = thread.scrollTop;
   thread.addEventListener('scroll', () => {
-    stick = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 90;
+    const top = thread.scrollTop;
+    const dist = thread.scrollHeight - top - thread.clientHeight;
+    if (top < lastTop - 2) stick = dist < 90;        // il remonte : on décroche (sauf s'il est encore tout en bas)
+    else if (dist < 90) stick = true;                // il est revenu en bas : on recolle
+    lastTop = top;
     toBottom.hidden = stick;
   }, { passive: true });
   thread.addEventListener('click', async (e) => {
