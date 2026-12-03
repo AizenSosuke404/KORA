@@ -148,6 +148,7 @@ async function streamWithFallback(router, order, messages, { signal, firstTokenM
     } catch (e) {
       if (signal && signal.aborted) { e.aborted = true; e.partial = text; e.provider = p; throw e; }
       router.fail(p.id, e);
+      console.error(`[ia] ${p.id} (${p.model}) a échoué : HTTP ${e.status || '?'} ${String(e.message || '').slice(0, 300)}`);
       lastErr = e;
       if (started) { e.partial = text; e.provider = p; throw e; } // en plein milieu : on ne recommence pas
     } finally {
@@ -167,6 +168,7 @@ async function completeWithFallback(router, order, messages, { maxTokens, temper
       return { provider: p, text };
     } catch (e) {
       router.fail(p.id, e);
+      console.error(`[ia] ${p.id} (${p.model}) a échoué : HTTP ${e.status || '?'} ${String(e.message || '').slice(0, 300)}`);
       lastErr = e;
       if (signal && signal.aborted) break;
     }
