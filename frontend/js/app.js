@@ -23,7 +23,12 @@ let content = null;
 let navEl = null;
 let slowBanner = null;
 
-function navigate(route, params) {
+// Pile de navigation, en miroir de l'historique du navigateur : le bouton Retour d'Android remonte d'un écran
+// (sous-page → menu → Accueil) et ne quitte l'app que depuis l'Accueil.
+let trail = [];
+const same = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
+
+function show(route, params) {
   const tab = TABS.find((t) => t.id === route) || TABS[0];
   if (cleanup) { try { cleanup(); } catch (e) { console.error(e); } cleanup = null; }
   state.route = tab.id;
@@ -41,6 +46,26 @@ function navigate(route, params) {
   try { sessionStorage.setItem('kora_route', tab.id); } catch { /* ignoré */ }
 }
 
+function navigate(route, params = {}) {
+  const tab = TABS.find((t) => t.id === route) || TABS[0];
+  const cur = trail[trail.length - 1];
+  const prev = trail[trail.length - 2];
+  if (cur && cur.route === tab.id && same(cur.params, params)) { show(tab.id, params); return; } // même écran : on rafraîchit
+  if (prev && prev.route === tab.id && same(prev.params, params)) { history.back(); return; }    // revenir = reculer, pas empiler
+  trail.push({ route: tab.id, params });
+  try { history.pushState({ i: trail.length - 1, route: tab.id, params }, ''); } catch { /* ignoré */ }
+  show(tab.id, params);
+}
+
+window.addEventListener('popstate', (e) => {
+  const st = e.state;
+  if (!st || typeof st.i !== 'number' || !content) return;
+  if (st.i === trail.length - 1 && st.route === (trail[st.i] || {}).route) return; // fermeture d'une fenêtre : même écran
+  trail[st.i] = { route: st.route, params: st.params || {} };
+  trail.length = st.i + 1;
+  show(st.route, st.params || {});
+});
+
 function showShell() {
   content = h('main', { class: 'content' });
   navEl = h('nav', { class: 'tabbar', 'aria-label': 'Navigation principale' }, TABS.map((t) =>
@@ -49,7 +74,9 @@ function showShell() {
   setNavigator(navigate);
   let first = 'home';
   try { first = sessionStorage.getItem('kora_route') || 'home'; } catch { /* ignoré */ }
-  navigate(first);
+  trail = [{ route: 'home', params: {} }];
+  try { history.replaceState({ i: 0, route: 'home', params: {} }, ''); } catch { /* ignoré */ }
+  if (first !== 'home') navigate(first); else show('home', {});
   syncNative();
   refreshPermissions();
 }

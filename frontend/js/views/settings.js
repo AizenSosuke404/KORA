@@ -1,7 +1,7 @@
 import * as api from '../api.js';
 import { native } from '../native.js';
 import { h, icon, sheet, toast, confirmDialog, promptDialog, fmtTime, copyText, appBadge } from '../ui.js';
-import { state, displayName, isAdmin, saveSettings, syncNative, refreshPermissions, subscribe, emit, getAppPrefs, setAppPref } from '../state.js';
+import { navigate, state, displayName, isAdmin, saveSettings, syncNative, refreshPermissions, subscribe, emit, getAppPrefs, setAppPref } from '../state.js';
 
 const THEMES = ['Sombre', 'Clair', 'Auto'];
 // Apps gérées par Kora (même liste que le plugin Android). Affichée telle quelle hors Android.
@@ -54,6 +54,7 @@ export function mountSettings(root, params = {}) {
         try { await native.setOverlay(v); } catch (e) { toast(e.message, 'error'); } paintPerms();
       });
     permsBox.replaceChildren(
+      row(s.deviceLinked, 'Téléphone connecté à Kora', 'Sans jeton appareil, Kora ne peut pas répondre aux messages.', () => connectPhone(), 'Connecter'),
       row(s.notificationAccess, 'Accès aux notifications', 'Indispensable pour lire les messages reçus.', () => native.openNotificationAccess(), 'Ouvrir'),
       row(s.overlay, 'Superposition', 'Pour afficher la bulle par-dessus les apps.', () => native.openOverlaySettings(), 'Ouvrir'),
       row(s.contacts, 'Contacts', 'Pour importer tes contacts.', () => native.requestContacts()),
@@ -264,13 +265,42 @@ export function mountSettings(root, params = {}) {
 
   const about = h('p', { class: 'muted small center pad' }, 'Kora • assistant personnel privé');
 
-  const view = h('section', { class: 'view' }, h('h1', { class: 'vh' }, 'Paramètres'),
-    card(null, auto.el), permsCard, appsCard, logCard, appearance, ai, rules, memories, dataCard, devCard, account, adminCard, about);
+  // ---------- menu : chaque section s'ouvre dans sa propre page (le bouton Retour revient au menu)
+  const SECTIONS = [
+    { id: 'perms', title: 'Autorisations Android', hint: () => (native.available ? (state.permMissing ? `${state.permMissing} à accorder` : 'Tout est accordé') : 'Disponible dans l’app Android'), icon: 'shield', el: permsCard, native: true },
+    { id: 'apps', title: 'Apps de messagerie', hint: () => 'WhatsApp, SMS, Telegram…', icon: 'chat', el: appsCard },
+    { id: 'journal', title: 'Journal du service', hint: () => 'Pourquoi Kora répond (ou pas)', icon: 'hist', el: logCard, native: true },
+    { id: 'look', title: 'Apparence', hint: () => `Thème ${String(state.settings.theme || '').toLowerCase()}`, icon: 'moon', el: appearance },
+    { id: 'ai', title: 'Intelligence', hint: () => 'Modèle, ton, fuseau horaire', icon: 'bolt', el: ai },
+    { id: 'rules', title: 'Règles de Kora', hint: () => 'Ce que Kora peut ou ne peut pas faire', icon: 'check', el: rules },
+    { id: 'memory', title: 'Mémoire', hint: () => 'Ce que Kora retient de toi', icon: 'layers', el: memories },
+    { id: 'data', title: 'Données & stockage', hint: () => 'Espace utilisé, nettoyage', icon: 'trash', el: dataCard },
+    { id: 'devices', title: 'Appareils', hint: () => 'Jeton de la réponse automatique', icon: 'key', el: devCard },
+    { id: 'account', title: 'Compte', hint: () => displayName(), icon: 'gear', el: account },
+    { id: 'admin', title: 'Administration', hint: () => 'Gérer les utilisateurs', icon: 'users', el: adminCard },
+  ].filter((x) => x.el && (!x.native || native.available));
+
+  const sub = SECTIONS.find((x) => x.id === params.sub) || null;
+  const view = h('section', { class: 'view' });
+  if (sub) {
+    view.append(
+      h('div', { class: 'sub-head' },
+        h('button', { class: 'icon-btn back-btn', type: 'button', 'aria-label': 'Retour', onClick: () => navigate('settings') }, icon('chevron')),
+        h('h1', { class: 'vh' }, sub.title)),
+      sub.el);
+  } else {
+    view.append(h('h1', { class: 'vh' }, 'Paramètres'), card(null, auto.el),
+      h('div', { class: 'glow' }, h('div', { class: 'panel' }, h('div', { class: 'panel-in menu-list' },
+        SECTIONS.map((x) => h('button', { class: 'menu-row', type: 'button', onClick: () => navigate('settings', { sub: x.id }) },
+          h('span', { class: 'menu-ico' }, icon(x.icon)),
+          h('span', { class: 'grow' }, h('strong', {}, x.title), h('small', { class: 'muted' }, x.hint())),
+          icon('chevron', 'muted')))))),
+      about);
+  }
   root.replaceChildren(view);
 
   paintPerms(); paintApps(); paintLog(); loadDevices(); loadUsage();
   const unsub = subscribe((t) => { if (t === 'settings') { auto.set(state.settings.auto_reply); zen.set(state.settings.zen); } });
-  if (params.focus === 'perms') setTimeout(() => permsCard.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   const onVis = () => { if (!document.hidden) { paintPerms(); paintApps(); } };
   document.addEventListener('visibilitychange', onVis);
   return () => { alive = false; unsub(); document.removeEventListener('visibilitychange', onVis); };

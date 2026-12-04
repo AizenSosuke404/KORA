@@ -41,6 +41,15 @@ export function toast(msg, kind = 'info', ms = 3400) {
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, ms);
 }
 
+// Les fenêtres modales ajoutent une entrée d'historique : le bouton Retour d'Android les ferme au lieu de quitter l'app.
+const sheetStack = [];
+let ignorePops = 0; // retours déclenchés par notre propre fermeture de fenêtre : ils ne doivent pas fermer la fenêtre d'en dessous
+window.addEventListener('popstate', () => {
+  if (ignorePops > 0) { ignorePops -= 1; return; }
+  const top = sheetStack[sheetStack.length - 1];
+  if (top) top.viaPop();
+});
+
 // Feuille modale (depuis le bas sur mobile). Retourne { close, el }.
 export function sheet({ title, body, onClose, wide = false }) {
   const host = $('#overlays');
@@ -52,10 +61,17 @@ export function sheet({ title, body, onClose, wide = false }) {
     h('div', { class: 'sheet-body' }, body));
   const wrap = h('div', { class: 'sheet-wrap' }, backdrop, panel);
   let closed = false;
+  let fromPop = false;
+  const entry = { viaPop: () => { fromPop = true; close(); } };
+  sheetStack.push(entry);
+  try { history.pushState({ ...(history.state || {}), sheet: true }, ''); } catch { /* historique indisponible */ }
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   function close() {
     if (closed) return;
     closed = true;
+    const at = sheetStack.indexOf(entry);
+    if (at >= 0) sheetStack.splice(at, 1);
+    if (!fromPop) { ignorePops += 1; try { history.back(); } catch { ignorePops -= 1; } }
     document.removeEventListener('keydown', onKey);
     wrap.classList.add('out');
     setTimeout(() => wrap.remove(), 200);

@@ -87,7 +87,7 @@ export function mountHome(root) {
           class: 'sq-btn', type: 'button', 'aria-label': 'Notifications et autorisations',
           onClick: async () => {
             if (!native.available) { toast('Les autorisations se gèrent dans l’app Android (Paramètres).', 'info'); navigate('settings'); return; }
-            navigate('settings', { focus: 'perms' });
+            navigate('settings', { sub: 'perms' });
           },
         }, icon('bell'), bellDot),
         h('button', { class: 'sq-btn', type: 'button', 'aria-label': 'Paramètres', onClick: () => navigate('settings') }, icon('gear')))),
