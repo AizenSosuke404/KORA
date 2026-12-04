@@ -21,6 +21,7 @@ for (const f of fs.readdirSync(src).filter((n) => n.endsWith('.java'))) fs.copyF
 fs.writeFileSync(path.join(javaDir, 'MainActivity.java'), `package ${PKG};
 
 import android.os.Bundle;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -28,6 +29,16 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(KoraPlugin.class);
         super.onCreate(savedInstanceState);
+        // Bouton Retour : l'app gère d'abord sa propre navigation ; depuis l'Accueil, elle passe en arrière-plan
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) { moveTaskToBack(true); return; }
+                getBridge().getWebView().evaluateJavascript("(function(){try{return window.__koraBack?window.__koraBack():false}catch(e){return false}})()", value -> {
+                    if (!"true".equals(value)) moveTaskToBack(true);
+                });
+            }
+        });
     }
 }
 `);
