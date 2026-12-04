@@ -36,6 +36,7 @@ async function* streamCompletion(p, messages, { signal, maxTokens, temperature =
     body: JSON.stringify({
       model: p.model, messages: adaptMessages(p, messages), stream: true, temperature,
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      ...(/gpt-oss/i.test(p.model) ? { reasoning_effort: 'low' } : {}),
     }),
     signal,
   });
@@ -73,6 +74,7 @@ async function completion(p, messages, { signal, maxTokens, temperature = 0.4 } 
     body: JSON.stringify({
       model: p.model, messages: adaptMessages(p, messages), stream: false, temperature,
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      ...(/gpt-oss/i.test(p.model) ? { reasoning_effort: 'low' } : {}),
     }),
     signal: signal || AbortSignal.timeout(30000),
   });
