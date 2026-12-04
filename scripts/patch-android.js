@@ -20,7 +20,9 @@ for (const f of fs.readdirSync(src).filter((n) => n.endsWith('.java'))) fs.copyF
 // 2. MainActivity : enregistre le plugin Kora (avant super.onCreate, comme l'exige Capacitor)
 fs.writeFileSync(path.join(javaDir, 'MainActivity.java'), `package ${PKG};
 
+import android.content.ComponentName;
 import android.os.Bundle;
+import android.service.notification.NotificationListenerService;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
@@ -39,6 +41,16 @@ public class MainActivity extends BridgeActivity {
                 });
             }
         });
+    }
+
+    // À chaque retour dans l'app, on demande à Android de relancer l'écoute des notifications (il la coupe parfois en silence).
+    @Override
+    public void onResume() {
+        super.onResume();
+        try {
+            NotificationListenerService.requestRebind(new ComponentName(this, KoraNotificationListener.class));
+            new KoraPrefs(this).log("App ouverte : relance de l'écoute des notifications demandée");
+        } catch (Exception ignored) { }
     }
 }
 `);
