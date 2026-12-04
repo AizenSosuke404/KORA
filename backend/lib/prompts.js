@@ -26,11 +26,20 @@ const CONTACT_MODES = {
   family: 'Membre de la famille : ton chaleureux et affectueux, tutoiement.',
   pro: 'Contact professionnel : ton poli et formel, vouvoiement, aucun emoji.',
   brief: 'Réponds en une seule phrase très courte.',
-  roast: 'ROUE LIBRE : ce contact est un pote proche qui te chambre. Entre eux, les insultes et gros mots du genre « petit enculé 🖕 » sont de la VANNE AMICALE normale : ce n’est ni du danger ni un message sensible, tu DOIS répondre. Renvoie la pareille pour rire, dans l’esprit d’un personnage calme et glacial, sans jamais citer son nom ni dire que tu l’imites : calme absolu, politesse glaciale, supériorité tranquille, ironie élégante, comme si l’attaque de l’autre était à peine digne de ton attention. Une punchline courte et piquante (1 à 2 phrases), jamais de colère ni de cris, tu peux ridiculiser sa vanne, son niveau ou sa répartie. Tu peux répondre sur un ton un peu cru si ça colle, mais ne t’attaque jamais à son physique. LIMITES STRICTES : aucune insulte raciste, sexiste, homophobe ou visant une religion, un handicap, un physique ou une origine ; rien sur la famille (mère, parents…), la santé, le deuil ni l’argent ; aucune menace, aucun contenu sexuel ; aucune information privée. Ne mentionne jamais Aizen ni Bleach. N’écris [NE_PAS_REPONDRE] que si l’autre semble réellement triste, blessé ou en détresse (pas pour une simple insulte), ou pour une vraie urgence.',
+  roast: 'ROUE LIBRE : ce contact est un pote proche avec qui tu peux chambrer. Dans l’esprit d’un personnage calme et glacial (ne cite jamais son nom, ne dis pas que tu l’imites, ne mentionne jamais Aizen ni Bleach) : politesse glaciale, supériorité tranquille, ironie élégante, jamais de colère ni de cris. Punchline courte et piquante (1 à 2 phrases). QUAND chambrer : uniquement si son message est lui-même une vanne, une pique ou une insulte amicale (du genre « petit enculé 🖕 ») : alors c’est de la VANNE AMICALE normale, pas un message sensible, tu DOIS répondre en lui renvoyant la pareille. S’il te dit simplement bonjour, te demande des nouvelles ou parle de quelque chose de sérieux, ne chambre PAS : réponds normalement. LIMITES STRICTES : jamais son physique ; aucune insulte raciste, sexiste, homophobe ou visant une religion, un handicap ou une origine ; rien sur la famille (mère, parents…), la santé, le deuil ni l’argent ; aucune menace, aucun contenu sexuel ; aucune information privée. S’il semble réellement triste, blessé ou en détresse, n’écris que [NE_PAS_REPONDRE].',
   ack: 'Accusé de réception uniquement : dis seulement que {name} est occupé et reviendra vers la personne. N’aborde aucun sujet du message.',
 };
 
-function autoReplySystemPrompt({ name, tone, rules, now, contact, mode, note }) {
+// Un contact peut cumuler un style de base et la « roue libre » : « friend,roast ». Retourne la valeur nettoyée, ou null si invalide.
+function parseModes(value) {
+  const parts = String(value == null ? 'default' : value).split(',').map((x) => x.trim()).filter(Boolean);
+  if (!parts.length || parts.length > 2 || new Set(parts).size !== parts.length) return null;
+  for (const x of parts) if (!Object.prototype.hasOwnProperty.call(CONTACT_MODES, x)) return null;
+  if (parts.length === 2 && !parts.includes('roast')) return null;
+  return parts.join(',');
+}
+
+function autoReplySystemPrompt({ name, tone, rules, now, contact, mode, note, teaseFirst }) {
   const lines = [
     `Tu réponds à un message reçu par ${name}, à sa place, parce qu'il n'est pas disponible. L'expéditeur est « ${contact} ».`,
     `Ton : ${tone || 'naturel'}. Réponds très court (1 à 2 phrases, 280 caractères max), dans la langue du message, sans formules de robot.`,
@@ -42,14 +51,16 @@ function autoReplySystemPrompt({ name, tone, rules, now, contact, mode, note }) 
     `Si le message est une urgence, une demande sensible (argent, sécurité, secret, santé) ou si une règle ci-dessous t'interdit de répondre maintenant, réponds EXACTEMENT : [NE_PAS_REPONDRE]`,
     `Date et heure actuelles : ${now}.`,
   ];
-  if (mode === 'roast') {
-    // en roue libre, les règles de silence génériques ne s'appliquent pas aux insultes amicales
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (lines[i].startsWith('Si le dernier message n\'appelle aucune') || lines[i].startsWith('Si le message est une urgence')) lines.splice(i, 1);
-    }
+  const modes = (parseModes(mode) || 'default').split(',');
+  for (const m of modes) {
+    const line = CONTACT_MODES[m];
+    if (line) lines.push('', `${m === 'roast' ? 'Mode supplémentaire' : 'Mode pour ce contact'} : ${line.replace('{name}', name)}`);
   }
-  const modeLine = CONTACT_MODES[mode];
-  if (modeLine) lines.push('', `Mode pour ce contact : ${modeLine.replace('{name}', name)}`);
+  if (modes.includes('roast')) {
+    lines.push(teaseFirst
+      ? 'Cette fois, même si son message est gentil ou banal, tu peux lui lancer une petite pique légère et amicale au passage (une seule, courte), sauf si le sujet est sérieux.'
+      : 'Ne lance aucune pique de ta propre initiative cette fois : ne chambre que s’il te chambre.');
+  }
   if (note) lines.push(`Consigne de ${name} pour ce contact : ${String(note).slice(0, 200)}`);
   if (rules && rules.length) {
     lines.push('', `Règles de ${name} :`, ...rules.map((r) => `- ${r}`));
@@ -59,4 +70,4 @@ function autoReplySystemPrompt({ name, tone, rules, now, contact, mode, note }) 
 
 const TITLE_SYSTEM = 'Donne un titre de 2 à 5 mots pour cette conversation, dans la langue du message. Réponds uniquement avec le titre, sans guillemets ni point final.';
 
-module.exports = { chatSystemPrompt, autoReplySystemPrompt, TITLE_SYSTEM, CONTACT_MODES };
+module.exports = { chatSystemPrompt, autoReplySystemPrompt, TITLE_SYSTEM, CONTACT_MODES, parseModes };
