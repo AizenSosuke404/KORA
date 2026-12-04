@@ -74,4 +74,30 @@ if (fs.existsSync(res) && fs.existsSync(icon)) {
   }
 }
 
+// 5. Signature fixe : si KORA_KEYSTORE_PATH est défini, l'APK est signé avec TA clé (installation par-dessus l'ancien APK possible).
+// Sans cette variable, Gradle garde sa clé de test aléatoire (chaque build a alors une signature différente).
+const gradlePath = path.join(androidDir, 'app/build.gradle');
+const SIGN_MARK = '// kora-signing';
+if (fs.existsSync(gradlePath)) {
+  const g = fs.readFileSync(gradlePath, 'utf8');
+  if (!g.includes(SIGN_MARK)) {
+    fs.appendFileSync(gradlePath, `
+
+${SIGN_MARK}
+android {
+    signingConfigs {
+        debug {
+            if (System.getenv("KORA_KEYSTORE_PATH")) {
+                storeFile file(System.getenv("KORA_KEYSTORE_PATH"))
+                storePassword System.getenv("KORA_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KORA_KEY_ALIAS")
+                keyPassword System.getenv("KORA_KEY_PASSWORD")
+            }
+        }
+    }
+}
+`);
+  }
+}
+
 console.log('Couche native Kora installée dans android/.');
