@@ -7,9 +7,12 @@ const APPS = ['WhatsApp', 'Messenger', 'SMS', 'Kalchat', 'Telegram', 'Autre'];
 // Modes de réponse par contact (mêmes clés que CONTACT_MODES côté serveur).
 const MODES = [
   ['default', 'Par défaut'], ['friend', 'Ami(e)'], ['family', 'Famille'],
-  ['pro', 'Professionnel'], ['brief', 'Très bref'], ['ack', 'Accusé de réception'], ['roast', 'Roue libre 😈'],
+  ['pro', 'Professionnel'], ['brief', 'Très bref'], ['ack', 'Accusé de réception'],
 ];
-const modeLabel = (m) => (MODES.find(([k]) => k === m) || MODES[0])[1];
+// Un contact = un style de base + (en option) la « roue libre », stockés ensemble : « friend,roast ».
+const splitMode = (m) => { const p = String(m || 'default').split(','); return { base: p.find((x) => x !== 'roast') || 'default', roast: p.includes('roast') }; };
+const joinMode = (base, roast) => (roast ? (base && base !== 'default' ? `${base},roast` : 'roast') : (base || 'default'));
+const modeLabels = (m) => { const { base, roast } = splitMode(m); return [base !== 'default' ? (MODES.find(([k]) => k === base) || MODES[0])[1] : null, roast ? 'Roue libre 😈' : null].filter(Boolean); };
 
 export function mountContacts(root) {
   let contacts = [];
@@ -26,12 +29,12 @@ export function mountContacts(root) {
     const n = contacts.filter((c) => c.auto_reply).length;
     sub.textContent = contacts.length ? `${n} sur ${contacts.length} autorisés à la réponse auto` : 'Aucun contact pour l’instant';
     search.hidden = contacts.length < 8;
-    const present = ['Toutes', ...APPS.filter((a) => contacts.some((c) => c.app === a))];
+    const present = ['Toutes', 'Activés', ...APPS.filter((a) => contacts.some((c) => c.app === a))];
     if (!present.includes(appFilter)) appFilter = 'Toutes';
-    filters.hidden = present.length < 3;
+    filters.hidden = !contacts.length;
     filters.replaceChildren(...present.map((a) => h('button', { class: 'chip' + (appFilter === a ? ' on' : ''), type: 'button', 'aria-pressed': String(appFilter === a),
-      onClick: () => { appFilter = a; paint(); } }, a)));
-    const shown = contacts.filter((c) => (appFilter === 'Toutes' || c.app === appFilter)
+      onClick: () => { appFilter = a; paint(); } }, a === 'Activés' ? `Activés (${n})` : a)));
+    const shown = contacts.filter((c) => (appFilter === 'Toutes' || (appFilter === 'Activés' ? c.auto_reply : c.app === appFilter))
       && (!query || c.name.toLowerCase().includes(query) || (c.phone || '').includes(query)));
     if (!shown.length) {
       list.replaceChildren(h('div', { class: 'empty' },
@@ -54,7 +57,7 @@ export function mountContacts(root) {
       h('button', { class: 'grow row-btn', type: 'button', onClick: () => editSheet(c), 'aria-label': `Modifier ${c.name}` },
         h('span', { class: 'row-title' }, c.name),
         h('span', { class: 'row-sub' }, appBadge(c.app), ' ', h('span', { class: 'tagpill' }, c.app), ' ',
-          c.mode && c.mode !== 'default' ? [h('span', { class: 'tagpill' }, modeLabel(c.mode)), ' '] : null,
+          modeLabels(c.mode).map((l) => [h('span', { class: 'tagpill' }, l), ' ']),
           c.auto_reply ? 'Réponse auto activée' : 'Réponse auto coupée')),
       h('button', { class: 'switch' + (c.auto_reply ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(c.auto_reply), 'aria-label': `Réponse automatique pour ${c.name}`, onClick: toggle }, h('i', {})))));
   }
@@ -63,12 +66,16 @@ export function mountContacts(root) {
     const name = h('input', { class: 'input', value: c ? c.name : '', placeholder: 'Nom (tel qu’il apparaît dans la notification)', required: true, maxlength: '80' });
     const app = h('select', { class: 'input', 'aria-label': 'Application' }, APPS.map((a) => h('option', { value: a, selected: c ? c.app === a : a === 'WhatsApp' }, a)));
     const phone = h('input', { class: 'input', value: c && c.phone ? c.phone : '', placeholder: 'Téléphone (optionnel)', inputmode: 'tel', maxlength: '30' });
-    const mode = h('select', { class: 'input', 'aria-label': 'Mode de réponse' }, MODES.map(([k, l]) => h('option', { value: k, selected: (c && c.mode || 'default') === k }, l)));
+    const cur = splitMode(c && c.mode);
+    const base = h('select', { class: 'input', 'aria-label': 'Mode de réponse' }, MODES.map(([k, l]) => h('option', { value: k, selected: cur.base === k }, l)));
+    const roast = h('input', { type: 'checkbox', checked: cur.roast });
+    const mode = { get value() { return joinMode(base.value, roast.checked); } };
     const note = h('input', { class: 'input', value: c && c.note ? c.note : '', placeholder: 'Consigne (ex. « C’est mon frère, tutoie-le »)', maxlength: '200' });
     const modeHint = h('p', { class: 'muted small' });
-    const paintHint = () => { modeHint.textContent = mode.value === 'roast' ? 'Kora répond aux vannes de ce pote sur le ton calme et hautain d’Aizen. Elle reste sans insultes graves ni sujets sensibles, et se tait si ce n’est plus pour rire.' : ''; modeHint.hidden = !modeHint.textContent; };
-    mode.addEventListener('change', paintHint); paintHint();
-    return { name, app, phone, mode, note, modeHint };
+    const paintHint = () => { modeHint.textContent = roast.checked ? 'Kora répond calmement aux vannes de ce pote en lui renvoyant la pareille, et lui lance parfois une petite pique en premier. Pour un simple bonjour, elle répond normalement. Jamais de physique, famille, santé ou sujets sensibles.' : ''; modeHint.hidden = !modeHint.textContent; };
+    roast.addEventListener('change', paintHint); paintHint();
+    const roastRow = h('label', { class: 'field' }, h('span', {}, roast, ' Roue libre 😈 (chambrer ce pote)'));
+    return { name, app, phone, mode, base, roastRow, note, modeHint };
   }
 
   function editSheet(c) {
@@ -87,7 +94,8 @@ export function mountContacts(root) {
       h('label', { class: 'field' }, 'Nom', f.name),
       h('label', { class: 'field' }, 'Application', f.app),
       h('label', { class: 'field' }, 'Téléphone', f.phone),
-      h('label', { class: 'field' }, 'Mode de réponse', f.mode),
+      h('label', { class: 'field' }, 'Mode de réponse', f.base),
+      f.roastRow,
       f.modeHint,
       h('label', { class: 'field' }, 'Consigne pour ce contact (facultatif)', f.note),
       h('p', { class: 'muted small' }, 'Le nom doit correspondre à celui affiché dans la notification de l’application.'),
@@ -118,7 +126,8 @@ export function mountContacts(root) {
       h('label', { class: 'field' }, 'Nom', f.name),
       h('label', { class: 'field' }, 'Application', f.app),
       h('label', { class: 'field' }, 'Téléphone', f.phone),
-      h('label', { class: 'field' }, 'Mode de réponse', f.mode),
+      h('label', { class: 'field' }, 'Mode de réponse', f.base),
+      f.roastRow,
       f.modeHint,
       h('label', { class: 'field' }, 'Consigne pour ce contact (facultatif)', f.note),
       h('button', { class: 'btn primary block', type: 'submit' }, 'Ajouter')),
