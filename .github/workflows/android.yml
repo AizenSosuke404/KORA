@@ -26,7 +26,7 @@ jobs:
 
       - name: Adresse du backend dans l'application
         env:
-          KORA_API_URL: ${{ vars.KORA_API_URL || 'https://kora-rg0l.onrender.com' }}
+          KORA_API_URL: ${{ vars.KORA_API_URL || 'https://kora-jarvice.onrender.com' }}
         run: |
           printf "window.KORA_API = '%s';\n" "$KORA_API_URL" > frontend/config.js
           cat frontend/config.js
@@ -40,9 +40,30 @@ jobs:
           node scripts/patch-android.js
           npx cap sync android
 
+      - name: Clé de signature fixe (si les secrets existent)
+        env:
+          KEYSTORE_B64: ${{ secrets.KORA_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kora.jks"
+            echo "KORA_KEYSTORE_PATH=$RUNNER_TEMP/kora.jks" >> "$GITHUB_ENV"
+            echo "Signature fixe activée."
+          else
+            echo "Pas de clé fixe : signature de test (réinstallation obligatoire à chaque build)."
+          fi
+
       - name: Compiler l'APK
         working-directory: android
+        env:
+          KORA_KEYSTORE_PASSWORD: ${{ secrets.KORA_KEYSTORE_PASSWORD }}
+          KORA_KEY_ALIAS: ${{ secrets.KORA_KEY_ALIAS }}
+          KORA_KEY_PASSWORD: ${{ secrets.KORA_KEY_PASSWORD }}
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: Empreinte de la signature
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep "SHA-256" || true
 
       - uses: actions/upload-artifact@v4
         with:
