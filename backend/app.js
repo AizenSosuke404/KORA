@@ -587,11 +587,27 @@ function createApp(cfg = loadConfig()) {
         now: localTimeString(cfg.tz), contact: contact.name, mode: contact.mode, note: contact.note,
       }),
     }];
+    // Fusionne les messages consécutifs du même rôle (certains fournisseurs exigent l'alternance)
+    const pushMsg = (role, content) => {
+      const last = msgs[msgs.length - 1];
+      if (last && last.role === role && role !== 'system') last.content += `\n${content}`;
+      else msgs.push({ role, content });
+    };
+    const seenTexts = new Set();
     for (const p of past.reverse()) {
       if (p.status !== 'replied') continue;
-      msgs.push({ role: 'user', content: p.incoming }, { role: 'assistant', content: p.reply });
+      pushMsg('user', p.incoming); pushMsg('assistant', p.reply);
+      seenTexts.add(p.incoming); seenTexts.add(p.reply);
     }
-    msgs.push({ role: 'user', content: incoming });
+    // Contexte lu dans la notification (messages récents de la discussion), sans doublon avec l'historique
+    const history = Array.isArray(c.body.history) ? c.body.history.slice(-8) : [];
+    for (const m of history) {
+      const text = clampStr(m && m.text, 300);
+      if (!text || seenTexts.has(text)) continue;
+      seenTexts.add(text);
+      pushMsg(m.from === 'me' ? 'assistant' : 'user', text);
+    }
+    if (!(msgs[msgs.length - 1].role === 'user' && msgs[msgs.length - 1].content.endsWith(incoming))) pushMsg('user', incoming);
 
     const choice = settings.model && settings.model !== 'Auto' ? settings.model : 'groq';
     const order = router.order({ choice, text: incoming });
@@ -601,7 +617,7 @@ function createApp(cfg = loadConfig()) {
     let status = 'replied';
     let providerId = null;
     try {
-      const r = await completeWithFallback(router, order, msgs, { maxTokens: 200, temperature: contact.mode === 'roast' ? 0.9 : 0.6 });
+      const r = await completeWithFallback(router, order, msgs, { maxTokens: 500, temperature: contact.mode === 'roast' ? 0.9 : 0.6 });
       providerId = r.provider.id;
       const out = r.text.replace(/^["«\s]+|["»\s]+$/g, '').slice(0, 500);
       if (!out || /\[NE_PAS_REPONDRE\]/i.test(out)) status = 'skipped';
