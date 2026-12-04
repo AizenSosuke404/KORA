@@ -41,6 +41,13 @@ export const native = {
   stopService: () => call('stopService'),
   setOverlay: (enabled) => call('setOverlay', { enabled }),
 
+  // Journal de diagnostic du service (lignes de texte, la plus ancienne d'abord)
+  async logs() {
+    if (!plugin) return [];
+    try { return (await plugin.logs()).logs || []; } catch { return []; }
+  },
+  clearLogs: () => call('clearLogs'),
+
   // Apps de messagerie compatibles : [{ name, installed, enabled }]
   async apps() {
     if (!plugin) return [];

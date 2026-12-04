@@ -152,6 +152,16 @@ public class KoraPlugin extends Plugin {
         } catch (Exception e) { call.reject("Configuration invalide : " + e.getMessage()); }
     }
 
+    // ---- journal de diagnostic du service
+    @PluginMethod
+    public void logs(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("logs", prefs().logs());
+        call.resolve(r);
+    }
+    @PluginMethod
+    public void clearLogs(PluginCall call) { prefs().clearLogs(); call.resolve(); }
+
     // ---- applications de messagerie compatibles (installées ou non, activées ou non)
     @PluginMethod
     public void apps(PluginCall call) {

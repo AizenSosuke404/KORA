@@ -101,6 +101,21 @@ export function mountSettings(root, params = {}) {
     appsBox.replaceChildren(...(warn ? [warn] : []), ...rows);
   }
 
+  // ---------- journal du service (diagnostic de la réponse automatique, Android seulement)
+  const logBox = h('pre', { class: 'muted small', style: 'white-space:pre-wrap;word-break:break-word;max-height:280px;overflow:auto;margin:0' });
+  const logCard = native.available ? card(h('span', {}, icon('shield'), ' Journal du service'),
+    h('p', { class: 'muted small' }, 'Ce que Kora a vu et décidé pour chaque message reçu : pratique pour comprendre pourquoi elle répond (ou pas).'),
+    logBox,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', type: 'button', onClick: () => paintLog() }, 'Actualiser'),
+      h('button', { class: 'btn ghost small', type: 'button', onClick: async () => { try { await native.clearLogs(); } catch { /* rien à effacer */ } paintLog(); } }, 'Effacer'))) : null;
+  async function paintLog() {
+    if (!logCard) return;
+    const lines = await native.logs();
+    if (!alive) return;
+    logBox.textContent = lines.length ? [...lines].reverse().join('\n') : 'Aucune activité pour l’instant. Demande à un contact autorisé de t’écrire, puis touche Actualiser.';
+  }
+
   // ---------- apparence
   const zen = switchRow('Mode Zen', 'Calme les effets lumineux de l’interface.', state.settings.zen, (v) => saveSettings({ zen: v }).catch(() => zen.set(!v)));
   const appearance = card(h('span', {}, icon('moon'), ' Apparence'),
@@ -250,10 +265,10 @@ export function mountSettings(root, params = {}) {
   const about = h('p', { class: 'muted small center pad' }, 'Kora • assistant personnel privé');
 
   const view = h('section', { class: 'view' }, h('h1', { class: 'vh' }, 'Paramètres'),
-    card(null, auto.el), permsCard, appsCard, appearance, ai, rules, memories, dataCard, devCard, account, adminCard, about);
+    card(null, auto.el), permsCard, appsCard, logCard, appearance, ai, rules, memories, dataCard, devCard, account, adminCard, about);
   root.replaceChildren(view);
 
-  paintPerms(); paintApps(); loadDevices(); loadUsage();
+  paintPerms(); paintApps(); paintLog(); loadDevices(); loadUsage();
   const unsub = subscribe((t) => { if (t === 'settings') { auto.set(state.settings.auto_reply); zen.set(state.settings.zen); } });
   if (params.focus === 'perms') setTimeout(() => permsCard.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   const onVis = () => { if (!document.hidden) { paintPerms(); paintApps(); } };

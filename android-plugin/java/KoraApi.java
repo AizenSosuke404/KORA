@@ -13,7 +13,10 @@ final class KoraApi {
 
     /** Retourne le texte de réponse à envoyer, ou null s'il ne faut pas répondre. */
     static String autoReply(KoraPrefs p, String app, String contact, String text) throws Exception {
-        if (p.backendUrl().isEmpty() || p.deviceToken().isEmpty()) return null;
+        if (p.backendUrl().isEmpty() || p.deviceToken().isEmpty()) {
+            p.log("Impossible d'appeler Kora : " + (p.deviceToken().isEmpty() ? "jeton appareil absent (Réglages → Appareils → Connecter ce téléphone)" : "adresse du serveur absente"));
+            return null;
+        }
         JSONObject body = new JSONObject().put("app", app).put("contact", contact).put("text", text);
         HttpURLConnection c = (HttpURLConnection) new URL(p.backendUrl() + "/api/autoreply").openConnection();
         try {
@@ -25,14 +28,18 @@ final class KoraApi {
             c.setRequestProperty("Authorization", "Bearer " + p.deviceToken());
             try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
             int code = c.getResponseCode();
-            if (code != 200) return null;
+            if (code != 200) { p.log("Serveur Kora : erreur HTTP " + code + (code == 401 ? " (jeton appareil refusé : reconnecte ce téléphone)" : "")); return null; }
             try (InputStream in = c.getInputStream()) {
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
                 byte[] buf = new byte[4096]; int n;
                 while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
                 JSONObject r = new JSONObject(bo.toString("UTF-8"));
                 String reply = r.isNull("reply") ? null : r.optString("reply", null);
-                return reply == null || reply.trim().isEmpty() ? null : reply.trim();
+                if (reply == null || reply.trim().isEmpty()) {
+                    p.log("Serveur Kora : pas de réponse · " + r.optString("status", "?") + (r.has("reason") ? " : " + r.optString("reason") : ""));
+                    return null;
+                }
+                return reply.trim();
             }
         } finally { c.disconnect(); }
     }

@@ -24,6 +24,13 @@ public class KoraNotificationListener extends NotificationListenerService {
     @Override public void onCreate() { super.onCreate(); prefs = new KoraPrefs(this); }
     @Override public void onDestroy() { pool.shutdownNow(); super.onDestroy(); }
 
+    @Override public void onListenerConnected() {
+        super.onListenerConnected();
+        prefs.log("Écoute des notifications active · jeton appareil : " + (prefs.deviceToken().isEmpty() ? "ABSENT" : "ok")
+                + " · réponse auto : " + (prefs.autoReply() ? "oui" : "NON") + " · contacts autorisés : " + prefs.contacts().length());
+    }
+    @Override public void onListenerDisconnected() { prefs.log("Écoute des notifications interrompue par Android"); super.onListenerDisconnected(); }
+
     /** Application surveillée -> nom utilisé dans la liste des contacts (null = non gérée). */
     static String appName(String pkg) { return KoraApps.nameOf(pkg); }
 
@@ -32,9 +39,8 @@ public class KoraNotificationListener extends NotificationListenerService {
     }
 
     private void handle(StatusBarNotification sbn) {
-        if (!prefs.autoReply()) return;
         String app = appName(sbn.getPackageName());
-        if (app == null || !prefs.appEnabled(app)) return;
+        if (app == null) return;
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         Bundle ex = n.extras;
@@ -43,13 +49,18 @@ public class KoraNotificationListener extends NotificationListenerService {
         String title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
         String text = lastMessage(ex);
         if (title.isEmpty() || text.isEmpty()) return;
+        if (!prefs.autoReply()) { prefs.log(app + " · « " + title + " » : ignoré, la réponse automatique est désactivée sur ce téléphone"); return; }
+        if (!prefs.appEnabled(app)) { prefs.log(app + " · « " + title + " » : ignoré, " + app + " est désactivée dans Apps de messagerie"); return; }
         // On ne répond jamais dans les groupes (MessagingStyle : un titre de conversation n'existe que pour les groupes).
-        if (ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)) return;
-        if (ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null) return;
-        if (!prefs.isAllowed(app, title)) return;
+        if (ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false) || ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null) {
+            prefs.log(app + " · « " + title + " » : ignoré (groupe)"); return;
+        }
+        if (!prefs.isAllowed(app, title)) {
+            prefs.log(app + " · nom reçu « " + title + " » : aucun contact autorisé ne porte ce nom (" + prefs.contacts().length() + " autorisés au total)"); return;
+        }
 
         Notification.Action reply = findReplyAction(n);
-        if (reply == null) return;
+        if (reply == null) { prefs.log(app + " · « " + title + " » : la notification n'a pas de bouton Répondre"); return; }
 
         String key = sbn.getKey() + "|" + text.hashCode();
         long now = System.currentTimeMillis();
@@ -66,7 +77,10 @@ public class KoraNotificationListener extends NotificationListenerService {
                 String answer = KoraApi.autoReply(prefs, app, fTitle, fText);
                 if (answer == null) return;
                 sendReply(action, answer);
-            } catch (Exception ignored) { }
+                prefs.log(app + " · réponse envoyée à « " + fTitle + " »");
+            } catch (Exception e) {
+                prefs.log(app + " · « " + fTitle + " » : erreur " + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage()));
+            }
         });
     }
 

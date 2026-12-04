@@ -37,6 +37,25 @@ final class KoraPrefs {
     void setServiceWanted(boolean v) { sp.edit().putBoolean("serviceWanted", v).apply(); }
     void setOverlayWanted(boolean v) { sp.edit().putBoolean("overlayWanted", v).apply(); }
 
+    // ---- journal de diagnostic (40 dernières lignes), lisible dans Réglages → Journal du service
+    private static final Object LOG_LOCK = new Object();
+    void log(String line) {
+        synchronized (LOG_LOCK) {
+            try {
+                JSONArray old = new JSONArray(sp.getString("log", "[]"));
+                JSONArray out = new JSONArray();
+                for (int i = Math.max(0, old.length() - 39); i < old.length(); i++) out.put(old.get(i));
+                String ts = new java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.FRANCE).format(new java.util.Date());
+                out.put(ts + "  " + line);
+                sp.edit().putString("log", out.toString()).apply();
+            } catch (Exception ignored) { }
+        }
+    }
+    JSONArray logs() {
+        synchronized (LOG_LOCK) { try { return new JSONArray(sp.getString("log", "[]")); } catch (Exception e) { return new JSONArray(); } }
+    }
+    void clearLogs() { synchronized (LOG_LOCK) { sp.edit().remove("log").apply(); } }
+
     /** Le contact existe-t-il dans la liste autorisée (même application + même nom ou même fin de numéro) ? */
     boolean isAllowed(String app, String sender) {
         String n = norm(sender);
