@@ -84,7 +84,10 @@ async function completion(p, messages, { signal, maxTokens, temperature = 0.4 } 
   }
   const j = await res.json();
   const text = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-  if (!text) throw new ProviderError(p.id, 0, 'réponse vide');
+  if (!text) {
+    const ch = (j.choices && j.choices[0]) || {};
+    throw new ProviderError(p.id, 0, `réponse vide (arrêt : ${ch.finish_reason || '?'}, tokens : ${JSON.stringify(j.usage || {})})`);
+  }
   return String(text).trim();
 }
 
