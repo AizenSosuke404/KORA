@@ -10,7 +10,7 @@ const { makeRouter, streamWithFallback, completeWithFallback } = require('./lib/
 const { makeR2 } = require('./lib/r2');
 const { runCommand } = require('./lib/commands');
 const { makeRetention, TARGETS } = require('./lib/retention');
-const { chatSystemPrompt, autoReplySystemPrompt, TITLE_SYSTEM, CONTACT_MODES } = require('./lib/prompts');
+const { chatSystemPrompt, autoReplySystemPrompt, TITLE_SYSTEM, CONTACT_MODES, parseModes } = require('./lib/prompts');
 const crypto = require('node:crypto');
 const {
   isUuid, eq, gte, clampStr, HttpError, startOfDayIso, localTimeString, makeLimiter, normName, digits, sha256,
@@ -386,8 +386,9 @@ function createApp(cfg = loadConfig()) {
     if (b.phone !== undefined) out.phone = clampStr(b.phone, 30) || null;
     if (typeof b.auto_reply === 'boolean') out.auto_reply = b.auto_reply;
     if (b.mode !== undefined) {
-      if (typeof b.mode !== 'string' || !Object.prototype.hasOwnProperty.call(CONTACT_MODES, b.mode)) throw new HttpError(400, 'Mode inconnu');
-      out.mode = b.mode;
+      const m = typeof b.mode === 'string' ? parseModes(b.mode) : null;
+      if (!m) throw new HttpError(400, 'Mode inconnu');
+      out.mode = m;
     }
     if (b.note !== undefined) out.note = clampStr(b.note, 200) || null;
     return out;
@@ -584,7 +585,7 @@ function createApp(cfg = loadConfig()) {
       role: 'system',
       content: autoReplySystemPrompt({
         name: profile.display_name, tone: settings.tone, rules: rules.map((r) => r.text),
-        now: localTimeString(cfg.tz), contact: contact.name, mode: contact.mode, note: contact.note,
+        now: localTimeString(cfg.tz), contact: contact.name, mode: contact.mode, note: contact.note, teaseFirst: Math.random() < 0.25,
       }),
     }];
     // Fusionne les messages consécutifs du même rôle (certains fournisseurs exigent l'alternance)
@@ -617,7 +618,7 @@ function createApp(cfg = loadConfig()) {
     let status = 'replied';
     let providerId = null;
     try {
-      const r = await completeWithFallback(router, order, msgs, { maxTokens: 500, temperature: contact.mode === 'roast' ? 0.9 : 0.6 });
+      const r = await completeWithFallback(router, order, msgs, { maxTokens: 500, temperature: String(contact.mode || '').includes('roast') ? 0.9 : 0.6 });
       providerId = r.provider.id;
       const out = r.text.replace(/^["«\s]+|["»\s]+$/g, '').slice(0, 500);
       if (!out || /\[NE_PAS_REPONDRE\]/i.test(out)) status = 'skipped';
