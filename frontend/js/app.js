@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import { h, icon, toast } from './ui.js';
+import { h, icon, toast, hasOpenSheet } from './ui.js';
 import { state, setNavigator, applyAppearance, loadMe, syncNative, refreshPermissions, subscribe } from './state.js';
 import { native } from './native.js';
 import { mountLogin } from './views/login.js';
@@ -65,6 +65,12 @@ window.addEventListener('popstate', (e) => {
   trail.length = st.i + 1;
   show(st.route, st.params || {});
 });
+
+// Appelé par le code natif (bouton Retour d'Android) : true = Retour traité dans l'app, false = on met l'app en arrière-plan
+window.__koraBack = () => {
+  if (hasOpenSheet() || trail.length > 1) { history.back(); return true; }
+  return false;
+};
 
 function showShell() {
   content = h('main', { class: 'content' });

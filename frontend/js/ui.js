@@ -43,6 +43,7 @@ export function toast(msg, kind = 'info', ms = 3400) {
 
 // Les fenêtres modales ajoutent une entrée d'historique : le bouton Retour d'Android les ferme au lieu de quitter l'app.
 const sheetStack = [];
+export const hasOpenSheet = () => sheetStack.length > 0;
 let ignorePops = 0; // retours déclenchés par notre propre fermeture de fenêtre : ils ne doivent pas fermer la fenêtre d'en dessous
 window.addEventListener('popstate', () => {
   if (ignorePops > 0) { ignorePops -= 1; return; }
