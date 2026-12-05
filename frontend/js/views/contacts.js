@@ -10,9 +10,9 @@ const MODES = [
   ['pro', 'Professionnel'], ['brief', 'Très bref'], ['ack', 'Accusé de réception'],
 ];
 // Un contact = un style de base + (en option) la « roue libre », stockés ensemble : « friend,roast ».
-const splitMode = (m) => { const p = String(m || 'default').split(','); return { base: p.find((x) => x !== 'roast') || 'default', roast: p.includes('roast') }; };
-const joinMode = (base, roast) => (roast ? (base && base !== 'default' ? `${base},roast` : 'roast') : (base || 'default'));
-const modeLabels = (m) => { const { base, roast } = splitMode(m); return [base !== 'default' ? (MODES.find(([k]) => k === base) || MODES[0])[1] : null, roast ? 'Roue libre 😈' : null].filter(Boolean); };
+const splitMode = (m) => { const p = String(m || 'default').split(','); return { base: p.find((x) => x !== 'roast' && x !== 'libre') || 'default', roast: p.includes('roast'), libre: p.includes('libre') }; };
+const joinMode = (base, roast, libre) => { const o = []; if (base && base !== 'default') o.push(base); if (libre) o.push('libre'); if (roast) o.push('roast'); return o.length ? o.join(',') : 'default'; };
+const modeLabels = (m) => { const { base, roast, libre } = splitMode(m); return [base !== 'default' ? (MODES.find(([k]) => k === base) || MODES[0])[1] : null, libre ? 'Mode libre 🔓' : null, roast ? 'Chambreur 😈' : null].filter(Boolean); };
 
 export function mountContacts(root) {
   let contacts = [];
@@ -69,12 +69,15 @@ export function mountContacts(root) {
     const cur = splitMode(c && c.mode);
     const base = h('select', { class: 'input', 'aria-label': 'Mode de réponse' }, MODES.map(([k, l]) => h('option', { value: k, selected: cur.base === k }, l)));
     const roast = h('input', { type: 'checkbox', checked: cur.roast });
-    const mode = { get value() { return joinMode(base.value, roast.checked); } };
+    const libre = h('input', { type: 'checkbox', checked: cur.libre });
+    const mode = { get value() { return joinMode(base.value, roast.checked, libre.checked); } };
     const note = h('input', { class: 'input', value: c && c.note ? c.note : '', placeholder: 'Consigne (ex. « C’est mon frère, tutoie-le »)', maxlength: '200' });
     const modeHint = h('p', { class: 'muted small' });
-    const paintHint = () => { modeHint.textContent = roast.checked ? 'Kora répond calmement aux vannes de ce pote en lui renvoyant la pareille, et lui lance parfois une petite pique en premier. Pour un simple bonjour, elle répond normalement. Jamais de physique, famille, santé ou sujets sensibles.' : ''; modeHint.hidden = !modeHint.textContent; };
-    roast.addEventListener('change', paintHint); paintHint();
-    const roastRow = h('label', { class: 'field' }, h('span', {}, roast, ' Roue libre 😈 (chambrer ce pote)'));
+    const paintHint = () => { modeHint.textContent = libre.checked && !roast.checked ? 'Kora parle librement comme toi avec ce proche : décontractée, sarcastique, argot et emojis, elle répond même aux petits messages. Elle se tait seulement en cas de vraie urgence ou de détresse.' : roast.checked ? 'Kora répond calmement aux vannes de ce pote en lui renvoyant la pareille, et lui lance parfois une petite pique en premier. Pour un simple bonjour, elle répond normalement. Jamais de physique, famille, santé ou sujets sensibles.' : ''; modeHint.hidden = !modeHint.textContent; };
+    roast.addEventListener('change', paintHint); libre.addEventListener('change', paintHint); paintHint();
+    const roastRow = h('div', { class: 'stack' },
+      h('label', { class: 'field' }, h('span', {}, libre, ' Mode libre 🔓 (parle comme un pote, répond à tout, même « hmm »)')),
+      h('label', { class: 'field' }, h('span', {}, roast, ' Chambreur 😈 (renvoie les vannes, parfois en premier)')));
     return { name, app, phone, mode, base, roastRow, note, modeHint };
   }
 
