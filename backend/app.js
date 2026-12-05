@@ -620,8 +620,16 @@ function createApp(cfg = loadConfig()) {
     try {
       const r = await completeWithFallback(router, order, msgs, { maxTokens: 500, temperature: /roast|libre/.test(String(contact.mode || '')) ? 0.9 : 0.6 });
       providerId = r.provider.id;
-      const out = r.text.replace(/^["«\s]+|["»\s]+$/g, '').slice(0, 500);
-      if (!out || /\[NE_PAS_REPONDRE\]/i.test(out)) status = 'skipped';
+      let out = r.text.replace(/^["«\s]+|["»\s]+$/g, '').slice(0, 500);
+      // Mode libre : si le modèle se tait, on réessaie une fois en insistant (il est trop prudent par défaut)
+      if ((!out || /\[NE_PAS_REPONDRE\]/i.test(out)) && /libre/.test(String(contact.mode || ''))) {
+        const retryMsgs = msgs.concat([{ role: 'user', content: '[Consigne de Kora : réponds maintenant par un vrai message court, naturel et dans le ton du mode libre. Ne réponds pas [NE_PAS_REPONDRE].]' }]);
+        try {
+          const r2 = await completeWithFallback(router, order, retryMsgs, { maxTokens: 500, temperature: 0.9 });
+          out = r2.text.replace(/^["«\s]+|["»\s]+$/g, '').slice(0, 500);
+        } catch (e2) { console.error('[autoreply] relance', e2.message); }
+      }
+      if (!out || /\[NE_PAS_REPONDRE\]/i.test(out)) { status = 'skipped'; console.log(`[autoreply] pas de réponse (mode ${contact.mode}) pour « ${incoming.slice(0, 60)} »`); }
       else reply = out;
     } catch (e) {
       console.error('[autoreply]', e.message);
