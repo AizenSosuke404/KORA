@@ -618,7 +618,7 @@ function createApp(cfg = loadConfig()) {
     let status = 'replied';
     let providerId = null;
     try {
-      const r = await completeWithFallback(router, order, msgs, { maxTokens: 500, temperature: String(contact.mode || '').includes('roast') ? 0.9 : 0.6 });
+      const r = await completeWithFallback(router, order, msgs, { maxTokens: 500, temperature: /roast|libre/.test(String(contact.mode || '')) ? 0.9 : 0.6 });
       providerId = r.provider.id;
       const out = r.text.replace(/^["«\s]+|["»\s]+$/g, '').slice(0, 500);
       if (!out || /\[NE_PAS_REPONDRE\]/i.test(out)) status = 'skipped';
