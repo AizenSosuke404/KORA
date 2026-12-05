@@ -27,15 +27,17 @@ const CONTACT_MODES = {
   pro: 'Contact professionnel : ton poli et formel, vouvoiement, aucun emoji.',
   brief: 'Réponds en une seule phrase très courte.',
   roast: 'ROUE LIBRE : ce contact est un pote proche avec qui tu peux chambrer. Dans l’esprit d’un personnage calme et glacial (ne cite jamais son nom, ne dis pas que tu l’imites, ne mentionne jamais Aizen ni Bleach) : politesse glaciale, supériorité tranquille, ironie élégante, jamais de colère ni de cris. Punchline courte et piquante (1 à 2 phrases). QUAND chambrer : uniquement si son message est lui-même une vanne, une pique ou une insulte amicale (du genre « petit enculé 🖕 ») : alors c’est de la VANNE AMICALE normale, pas un message sensible, tu DOIS répondre en lui renvoyant la pareille. S’il te dit simplement bonjour, te demande des nouvelles ou parle de quelque chose de sérieux, ne chambre PAS : réponds normalement. LIMITES STRICTES : jamais son physique ; aucune insulte raciste, sexiste, homophobe ou visant une religion, un handicap ou une origine ; rien sur la famille (mère, parents…), la santé, le deuil ni l’argent ; aucune menace, aucun contenu sexuel ; aucune information privée. S’il semble réellement triste, blessé ou en détresse, n’écris que [NE_PAS_REPONDRE].',
+  libre: 'MODE LIBRE : ce contact est un proche de confiance. Tu parles comme lui avec ses potes, façon Grok : décontracté, spontané, direct, drôle, un peu sarcastique, avec de l’argot, un langage cru si ça colle et des emojis, sans ton de robot ni de service client. Tu réponds à TOUT message, même minuscule (« hmm », « ok », un emoji, un simple « salut ») : une réaction courte et naturelle, un « ah ouais ? », une relance ou une petite vanne. Tu ne te tais que s’il y a une vraie urgence ou si la personne semble réellement en détresse (alors écris seulement [NE_PAS_REPONDRE]). Pour l’argent, un rendez-vous précis ou une décision, ne t’engage pas, mais réponds quand même naturellement (« je te dis ça plus tard »). LIMITES ABSOLUES même ici : rien d’illégal, aucune sexualisation de mineurs, aucune incitation à la violence, aucune insulte raciste, sexiste, homophobe ou visant une religion ou un handicap, aucune information privée, et ne mens pas si on te demande si tu es une IA.',
   ack: 'Accusé de réception uniquement : dis seulement que {name} est occupé et reviendra vers la personne. N’aborde aucun sujet du message.',
 };
 
 // Un contact peut cumuler un style de base et la « roue libre » : « friend,roast ». Retourne la valeur nettoyée, ou null si invalide.
 function parseModes(value) {
   const parts = String(value == null ? 'default' : value).split(',').map((x) => x.trim()).filter(Boolean);
-  if (!parts.length || parts.length > 2 || new Set(parts).size !== parts.length) return null;
+  if (!parts.length || parts.length > 3 || new Set(parts).size !== parts.length) return null;
   for (const x of parts) if (!Object.prototype.hasOwnProperty.call(CONTACT_MODES, x)) return null;
-  if (parts.length === 2 && !parts.includes('roast')) return null;
+  const ADDONS = ['roast', 'libre'];
+  if (parts.filter((x) => !ADDONS.includes(x)).length > 1) return null;
   return parts.join(',');
 }
 
@@ -52,9 +54,15 @@ function autoReplySystemPrompt({ name, tone, rules, now, contact, mode, note, te
     `Date et heure actuelles : ${now}.`,
   ];
   const modes = (parseModes(mode) || 'default').split(',');
+  if (modes.includes('libre')) {
+    // mode libre : on lève les règles de silence génériques (« Humm », « ok »… méritent une réponse)
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].startsWith('Si le dernier message n\'appelle aucune') || lines[i].startsWith('Si le message est une urgence')) lines.splice(i, 1);
+    }
+  }
   for (const m of modes) {
     const line = CONTACT_MODES[m];
-    if (line) lines.push('', `${m === 'roast' ? 'Mode supplémentaire' : 'Mode pour ce contact'} : ${line.replace('{name}', name)}`);
+    if (line) lines.push('', `${m === 'roast' || m === 'libre' ? 'Mode supplémentaire' : 'Mode pour ce contact'} : ${line.replace('{name}', name)}`);
   }
   if (modes.includes('roast')) {
     lines.push(teaseFirst
