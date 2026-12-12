@@ -505,6 +505,7 @@ test('rendez-vous : à valider ou automatique selon le contact', async () => {
   assert.ok(!/\[RDV/.test(r.json.reply), 'la ligne technique n’est pas envoyée au contact');
   assert.equal(r.json.rdv.status, 'proposed');
   assert.match(ai.calls.at(-1).body.messages[0].content, /Lun-ven 16h-19h/);
+  assert.match(ai.calls.at(-1).body.messages[0].content, /CALENDRIER EXACT.*aujourd’hui = \S+ \d+ \S+ \d{4}.*demain = /);
   const t = sb.table('tasks').find((x) => x.contact_name === 'Rdv Léa');
   assert.equal(t.due_at, new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10) + 'T15:00:00.000Z'); assert.match(t.title, /RDV avec Rdv Léa — café/);
   // le même créneau en mode automatique : conflit avec le précédent → reste à valider
