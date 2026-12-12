@@ -8,6 +8,8 @@ import android.os.Bundle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import java.util.HashMap;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -72,9 +74,10 @@ public class KoraNotificationListener extends NotificationListenerService {
 
         final Notification.Action action = reply;
         final String fTitle = title, fText = text;
+        final JSONArray fHistory = history(ex);
         pool.execute(() -> {
             try {
-                String answer = KoraApi.autoReply(prefs, app, fTitle, fText);
+                String answer = KoraApi.autoReply(prefs, app, fTitle, fText, fHistory);
                 if (answer == null) return;
                 sendReply(action, answer);
                 prefs.log(app + " · réponse envoyée à « " + fTitle + " »");
@@ -82,6 +85,25 @@ public class KoraNotificationListener extends NotificationListenerService {
                 prefs.log(app + " · « " + fTitle + " » : erreur " + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage()));
             }
         });
+    }
+
+    /** Derniers messages visibles dans la notification (au plus 8) : [{from:"them"|"me", text}], du plus ancien au plus récent. */
+    private static JSONArray history(Bundle ex) {
+        JSONArray out = new JSONArray();
+        try {
+            android.os.Parcelable[] msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (msgs == null) return out;
+            for (int i = Math.max(0, msgs.length - 8); i < msgs.length; i++) {
+                if (!(msgs[i] instanceof Bundle)) continue;
+                Bundle b = (Bundle) msgs[i];
+                String t = str(b.getCharSequence("text"));
+                if (t.isEmpty()) continue;
+                String who = str(b.getCharSequence("sender")).toLowerCase(java.util.Locale.ROOT);
+                boolean me = who.equals("vous") || who.equals("you") || who.equals("moi") || who.equals("me");
+                out.put(new JSONObject().put("from", me ? "me" : "them").put("text", t.length() > 300 ? t.substring(0, 300) : t));
+            }
+        } catch (Exception ignored) { }
+        return out;
     }
 
     private static String str(CharSequence c) { return c == null ? "" : c.toString().trim(); }
