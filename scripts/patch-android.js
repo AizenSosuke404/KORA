@@ -79,6 +79,7 @@ if (!m.includes(MARK)) {
                 android:value="Lecture des notifications de messagerie pour répondre automatiquement aux contacts autorisés par l'utilisateur" />
         </service>
         <service android:name=".OverlayService" android:exported="false" />
+        <receiver android:name=".KoraReminderReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>

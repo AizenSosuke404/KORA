@@ -1,5 +1,8 @@
 import * as api from '../api.js';
 import { h, icon, toast } from '../ui.js';
+import { syncReminders } from '../state.js';
+
+const fmtDue = (iso) => { try { return new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)); } catch { return ''; } };
 
 export function mountTasks(root, params = {}) {
   let tasks = [];
@@ -20,6 +23,8 @@ export function mountTasks(root, params = {}) {
     const open = tasks.filter((t) => !t.done).length;
     sub.textContent = `${open} en cours · ${tasks.length - open} terminée${tasks.length - open > 1 ? 's' : ''}`;
     const shown = tasks.filter((t) => filter === 'all' || (filter === 'done' ? t.done : !t.done));
+    const rank = (t) => (t.status === 'proposed' ? 0 : 1);
+    shown.sort((a, b) => rank(a) - rank(b) || (a.due_at && b.due_at ? Date.parse(a.due_at) - Date.parse(b.due_at) : 0));
     if (!shown.length) {
       list.replaceChildren(h('div', { class: 'empty' }, icon('task', 'big'),
         h('p', {}, filter === 'done' ? 'Aucune tâche terminée.' : 'Rien à faire. Profites-en !')));
@@ -30,15 +35,25 @@ export function mountTasks(root, params = {}) {
         class: 'check' + (t.done ? ' on' : ''), type: 'button', role: 'checkbox', 'aria-checked': String(t.done), 'aria-label': t.done ? 'Marquer comme à faire' : 'Marquer comme terminée',
         onClick: async () => {
           const next = !t.done; t.done = next; paint();
-          try { await api.patch(`/api/tasks/${t.id}`, { done: next }); } catch (e) { t.done = !next; paint(); toast(e.message, 'error'); }
+          try { await api.patch(`/api/tasks/${t.id}`, { done: next }); syncReminders(); } catch (e) { t.done = !next; paint(); toast(e.message, 'error'); }
         },
       }, t.done ? icon('check') : null),
-      h('span', { class: 'grow' + (t.done ? ' done' : '') }, t.title),
+      h('div', { class: 'grow' },
+        h('span', { class: t.done ? 'done' : '' }, t.title),
+        t.due_at ? h('small', { class: 'muted block' }, '📅 ' + fmtDue(t.due_at) + (t.status === 'proposed' ? ' · à valider' : '')) : null,
+        t.status === 'proposed' && !t.done ? h('div', { class: 'row-actions' },
+          h('button', { class: 'btn small primary', type: 'button', onClick: async () => {
+            try { Object.assign(t, await api.patch(`/api/tasks/${t.id}`, { status: 'confirmed' })); paint(); syncReminders(); toast('Rendez-vous confirmé, une alarme est programmée', 'info'); } catch (e) { toast(e.message, 'error'); }
+          } }, 'Valider'),
+          h('button', { class: 'btn small', type: 'button', onClick: async () => {
+            const keep = tasks; tasks = tasks.filter((x) => x.id !== t.id); paint();
+            try { await api.del(`/api/tasks/${t.id}`); syncReminders(); } catch (e) { tasks = keep; paint(); toast(e.message, 'error'); }
+          } }, 'Refuser')) : null),
       h('button', {
         class: 'icon-btn', type: 'button', 'aria-label': 'Supprimer la tâche', onClick: async () => {
           const keep = tasks;
           tasks = tasks.filter((x) => x.id !== t.id); paint();
-          try { await api.del(`/api/tasks/${t.id}`); } catch (e) { tasks = keep; paint(); toast(e.message, 'error'); }
+          try { await api.del(`/api/tasks/${t.id}`); syncReminders(); } catch (e) { tasks = keep; paint(); toast(e.message, 'error'); }
         },
       }, icon('trash')))))));
   }

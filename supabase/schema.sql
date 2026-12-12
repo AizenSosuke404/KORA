@@ -239,3 +239,10 @@ begin
   delete from public.activity      where user_id = p_user and created_at < cutoff;
 end $$;
 revoke all on function public.purge_user_data(uuid, integer) from public, anon, authenticated;
+
+
+-- Rendez-vous automatiques (à exécuter une fois si ta base existe déjà)
+alter table public.tasks add column if not exists due_at timestamptz;
+alter table public.tasks add column if not exists status text not null default 'confirmed';
+alter table public.tasks add column if not exists contact_name text;
+alter table public.settings add column if not exists availability text;

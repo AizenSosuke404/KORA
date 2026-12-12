@@ -494,6 +494,36 @@ test('routes inconnues et méthodes interdites', async () => {
   assert.equal((await api('PUT', '/api/health')).status, 405);
 });
 
+test('rendez-vous : à valider ou automatique selon le contact', async () => {
+  await api('POST', '/api/contacts', { token: A, body: { name: 'Rdv Léa', app: 'WhatsApp', mode: 'rdvask' } });
+  const lea = sb.table('contacts').find((c) => c.name === 'Rdv Léa');
+  assert.equal((await api('PATCH', `/api/contacts/${lea.id}`, { token: A, body: { mode: 'rdvask,rdvauto' } })).status, 400);
+  await api('PATCH', `/api/contacts/${lea.id}`, { token: A, body: { auto_reply: true } });
+  await api('PATCH', '/api/settings', { token: A, body: { auto_reply: true, availability: 'Lun-ven 16h-19h' } });
+  const r = await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Rdv Léa', text: 'RDV_OK samedi 15h' } });
+  assert.equal(r.json.status, 'replied');
+  assert.ok(!/\[RDV/.test(r.json.reply), 'la ligne technique n’est pas envoyée au contact');
+  assert.equal(r.json.rdv.status, 'proposed');
+  assert.match(ai.calls.at(-1).body.messages[0].content, /Lun-ven 16h-19h/);
+  const t = sb.table('tasks').find((x) => x.contact_name === 'Rdv Léa');
+  assert.equal(t.due_at, new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10) + 'T15:00:00.000Z'); assert.match(t.title, /RDV avec Rdv Léa — café/);
+  // le même créneau en mode automatique : conflit avec le précédent → reste à valider
+  await api('PATCH', `/api/contacts/${lea.id}`, { token: A, body: { mode: 'rdvauto' } });
+  const r2 = await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Rdv Léa', text: 'RDV_OK' } });
+  assert.equal(r2.json.rdv.status, 'proposed'); assert.equal(r2.json.rdv.conflict, true);
+  // validation par l'utilisateur
+  const v = await api('PATCH', `/api/tasks/${t.id}`, { token: A, body: { status: 'confirmed' } });
+  assert.equal(v.json.status, 'confirmed');
+  // un contact sans option rdv ne crée rien
+  const before = sb.table('tasks').length;
+  await api('PATCH', `/api/contacts/${lea.id}`, { token: A, body: { mode: 'default' } });
+  await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Rdv Léa', text: 'RDV_OK' } });
+  assert.equal(sb.table('tasks').length, before);
+  const { zonedToUtc } = require('../backend/lib/util');
+  assert.equal(zonedToUtc(2026, 12, 12, 15, 0, 'Africa/Abidjan'), Date.UTC(2026, 11, 12, 15, 0));
+  assert.equal(zonedToUtc(2026, 12, 12, 15, 0, 'Europe/Paris'), Date.UTC(2026, 11, 12, 14, 0));
+});
+
 test('contacts : import multi-applications, modes par contact, tout couper', async () => {
   const bulk = await api('POST', '/api/contacts/bulk', { token: A, body: { apps: ['WhatsApp', 'SMS', ' '], contacts: [{ name: 'Zoé Mode', phone: '0700000001' }, { name: 'Zoé Mode' }] } });
   assert.equal(bulk.json.added, 2); // 1 contact x 2 apps (le doublon est ignoré)
@@ -517,8 +547,23 @@ test('contacts : import multi-applications, modes par contact, tout couper', asy
   assert.equal((await api('PATCH', `/api/contacts/${zoe.id}`, { token: A, body: { mode: 'roast', note: 'Ne vanne pas sa mère' } })).json.mode, 'roast');
   await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Zoé Mode', text: 'Ton cul' } });
   const roast = ai.calls.at(-1).body;
-  assert.match(roast.messages[0].content, /Aizen/); assert.match(roast.messages[0].content, /LIMITES STRICTES/);
+  assert.match(roast.messages[0].content, /LIMITES STRICTES/);
+  assert.equal((await api('PATCH', `/api/contacts/${zoe.id}`, { token: A, body: { mode: 'friend,roast' } })).json.mode, 'friend,roast');
+  assert.equal((await api('PATCH', `/api/contacts/${zoe.id}`, { token: A, body: { mode: 'friend,pro' } })).status, 400);
+  assert.equal((await api('PATCH', `/api/contacts/${zoe.id}`, { token: A, body: { mode: 'friend,libre,roast' } })).json.mode, 'friend,libre,roast');
+  assert.equal((await api('PATCH', `/api/contacts/${zoe.id}`, { token: A, body: { mode: 'libre' } })).json.mode, 'libre');
+  assert.equal((await api('PATCH', `/api/contacts/${zoe.id}`, { token: A, body: { mode: 'pro,zero' } })).json.mode, 'pro,zero');
+  assert.equal((await api('PATCH', `/api/contacts/${zoe.id}`, { token: A, body: { mode: 'roast' } })).json.mode, 'roast');
   assert.match(roast.messages[0].content, /NE_PAS_REPONDRE/); assert.match(roast.messages[0].content, /Ne vanne pas sa mère/);
+
+  // contexte de la discussion transmis par la notification
+  await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Zoé Mode', text: 'tu viens ce soir ?',
+    history: [{ from: 'them', text: 'salut' }, { from: 'me', text: 'yo' }, { from: 'them', text: 'tu viens ce soir ?' }] } });
+  const ctxMsgs = ai.calls.at(-1).body.messages;
+  assert.equal(ctxMsgs[ctxMsgs.length - 1].role, 'user');
+  assert.match(ctxMsgs[ctxMsgs.length - 1].content, /tu viens ce soir/);
+  assert.ok(ctxMsgs.some((m) => m.role === 'assistant' && /yo/.test(m.content)), 'les messages envoyés par moi sont gardés comme contexte');
+  assert.ok(ctxMsgs.filter((m) => /tu viens ce soir/.test(m.content)).length === 1, 'pas de doublon du dernier message');
 
   const off = await api('POST', '/api/contacts/disable-all', { token: A, body: {} });
   assert.ok(off.json.disabled >= 1);

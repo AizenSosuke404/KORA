@@ -57,6 +57,9 @@ export const native = {
   // { backendUrl, deviceToken?, autoReply, contacts:[{name,app,phone}], apps:{ WhatsApp:true, SMS:false } }
   syncConfig: (cfg) => call('syncConfig', cfg),
 
+  // Rappels de rendez-vous : [{ id, at (ms), title }] — le téléphone programme une alarme pour chacun
+  syncReminders: (items) => call('syncReminders', { items }),
+
   async pickContacts() {
     if (plugin) return (await plugin.pickContacts()).contacts || [];
     if (navigator.contacts && navigator.contacts.select) {

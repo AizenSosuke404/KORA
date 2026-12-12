@@ -11,6 +11,7 @@ public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context ctx, Intent intent) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
         KoraPrefs p = new KoraPrefs(ctx);
+        try { KoraReminders.restore(ctx, p); } catch (Exception ignored) { }
         try {
             if (p.serviceWanted()) {
                 Intent s = new Intent(ctx, KoraService.class);

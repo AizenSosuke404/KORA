@@ -45,6 +45,15 @@ function localTimeString(tz, now = new Date()) {
   return new Intl.DateTimeFormat('fr-FR', { timeZone: tz, dateStyle: 'full', timeStyle: 'short' }).format(now);
 }
 
+// Heure « murale » (AAAA-MM-JJ HH:MM dans le fuseau tz) -> instant UTC (ms). Gère les fuseaux à décalage non nul.
+function zonedToUtc(y, mo, d, h, mi, tz) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess));
+  const g = (t) => Number(parts.find((x) => x.type === t).value);
+  const asLocal = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'));
+  return guess - (asLocal - guess);
+}
+
 // Limiteur de débit en mémoire (fenêtre glissante).
 function makeLimiter() {
   const hits = new Map();
@@ -64,4 +73,4 @@ function makeLimiter() {
 const normName = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const digits = (s) => String(s || '').replace(/\D+/g, '');
 
-module.exports = { isUuid, sha256, eq, gte, lt, clampStr, HttpError, startOfDayIso, localTimeString, makeLimiter, normName, digits };
+module.exports = { isUuid, sha256, eq, gte, lt, clampStr, HttpError, startOfDayIso, localTimeString, zonedToUtc, makeLimiter, normName, digits };

@@ -115,7 +115,7 @@ async function startSupabase() {
           if (table === 'conversations') { row.updated_at = row.created_at; row.title = row.title || 'Nouvelle conversation'; }
           if (table === 'messages') { row.attachments = row.attachments || []; row.model = row.model || null; }
           if (table === 'contacts') { row.auto_reply = !!row.auto_reply; row.phone = row.phone || null; row.mode = row.mode || 'default'; row.note = row.note || null; }
-          if (table === 'tasks') row.done = !!row.done;
+          if (table === 'tasks') { row.done = !!row.done; row.status = row.status || 'confirmed'; row.due_at = row.due_at || null; row.contact_name = row.contact_name || null; }
           if (table === 'settings') Object.assign(row, { auto_reply: false, notif: true, zen: false, theme: 'Sombre', model: 'Auto', tone: 'Décontracté' }, r);
           if (table === 'devices') row.last_seen = null;
           db[table].push(row);
@@ -175,7 +175,7 @@ async function startAi() {
 
     let answer;
     if (/titre de 2 à 5 mots/.test(sys)) answer = 'Salut Kora';
-    else if (/Tu réponds à un message reçu/.test(sys)) answer = /urgent/i.test(lastText) ? '[NE_PAS_REPONDRE]' : 'D’accord, je suis là !';
+    else if (/Tu réponds à un message reçu/.test(sys)) answer = /urgent/i.test(lastText) ? '[NE_PAS_REPONDRE]' : /RDV_OK/.test(lastText) ? 'Parfait, c’est noté pour samedi.\n[RDV: ' + new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10) + ' 15:00 | café]' : 'D’accord, je suis là !';
     else answer = `[${provider}] Voici ma réponse à: ${lastText.slice(0, 40)}`;
 
     if (!body.stream) return send(res, 200, { choices: [{ message: { role: 'assistant', content: answer } }] });

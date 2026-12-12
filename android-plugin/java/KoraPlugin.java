@@ -152,6 +152,16 @@ public class KoraPlugin extends Plugin {
         } catch (Exception e) { call.reject("Configuration invalide : " + e.getMessage()); }
     }
 
+    // ---- rappels de rendez-vous
+    @PluginMethod
+    public void syncReminders(PluginCall call) {
+        try {
+            JSArray arr = call.getArray("items");
+            KoraReminders.sync(getContext(), arr == null ? new JSONArray() : new JSONArray(arr.toString()), prefs());
+            call.resolve();
+        } catch (Exception e) { call.reject("Rappels invalides : " + e.getMessage()); }
+    }
+
     // ---- journal de diagnostic du service
     @PluginMethod
     public void logs(PluginCall call) {

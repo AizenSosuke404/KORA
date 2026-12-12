@@ -90,6 +90,19 @@ export async function syncNative() {
       apps: getAppPrefs(),
     });
   } catch { /* le service se resynchronisera tout seul */ }
+  syncReminders();
+}
+
+// Envoie au téléphone les rendez-vous confirmés à venir : il programme une alarme à l'heure dite (et 30 min avant).
+export async function syncReminders() {
+  if (!native.available) return;
+  try {
+    const { tasks } = await api.get('/api/tasks');
+    const now = Date.now();
+    const items = tasks.filter((t) => t.due_at && !t.done && (t.status || 'confirmed') === 'confirmed' && Date.parse(t.due_at) > now)
+      .map((t) => ({ id: t.id, at: Date.parse(t.due_at), title: t.title }));
+    await native.syncReminders(items);
+  } catch { /* se resynchronisera à la prochaine ouverture */ }
 }
 
 export async function refreshPermissions() {

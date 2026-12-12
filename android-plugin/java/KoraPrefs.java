@@ -8,8 +8,13 @@ import org.json.JSONObject;
 /** Réglages locaux du service (écrits par l'interface via syncConfig). Le jeton appareil ne sort jamais de ce fichier privé. */
 final class KoraPrefs {
     private final SharedPreferences sp;
+    final Context ctx;
 
-    KoraPrefs(Context ctx) { sp = ctx.getApplicationContext().getSharedPreferences("kora", Context.MODE_PRIVATE); }
+    KoraPrefs(Context ctx) { this.ctx = ctx.getApplicationContext(); sp = ctx.getApplicationContext().getSharedPreferences("kora", Context.MODE_PRIVATE); }
+
+    /** Rappels de rendez-vous programmés [{id, at, title}] (gardés pour les reprogrammer après un redémarrage). */
+    JSONArray reminders() { try { return new JSONArray(sp.getString("reminders", "[]")); } catch (Exception e) { return new JSONArray(); } }
+    void setReminders(JSONArray a) { sp.edit().putString("reminders", a == null ? "[]" : a.toString()).apply(); }
 
     String backendUrl() { return sp.getString("backendUrl", ""); }
     String deviceToken() { return sp.getString("deviceToken", ""); }

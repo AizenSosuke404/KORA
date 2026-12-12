@@ -13,7 +13,7 @@ const { makeRetention, TARGETS } = require('./lib/retention');
 const { chatSystemPrompt, autoReplySystemPrompt, TITLE_SYSTEM, CONTACT_MODES, parseModes } = require('./lib/prompts');
 const crypto = require('node:crypto');
 const {
-  isUuid, eq, gte, clampStr, HttpError, startOfDayIso, localTimeString, makeLimiter, normName, digits, sha256,
+  isUuid, eq, gte, clampStr, HttpError, startOfDayIso, localTimeString, zonedToUtc, makeLimiter, normName, digits, sha256,
 } = require('./lib/util');
 
 const MIME = {
@@ -155,6 +155,7 @@ function createApp(cfg = loadConfig()) {
     if (MODELS.includes(b.model)) patch.model = b.model;
     if (Number.isInteger(b.retention_days) && b.retention_days >= 0 && b.retention_days <= 3650) patch.retention_days = b.retention_days;
     if (typeof b.tone === 'string' && b.tone.trim()) patch.tone = b.tone.trim().slice(0, 80);
+    if (typeof b.availability === 'string') patch.availability = b.availability.trim().slice(0, 400);
     if (!Object.keys(patch).length) throw new HttpError(400, 'Rien à modifier');
     await getSettings(c.user.id);
     patch.updated_at = new Date().toISOString();
@@ -458,13 +459,18 @@ function createApp(cfg = loadConfig()) {
   add('POST', '/api/tasks', 'user', async (c) => {
     const title = clampStr(c.body.title, 300);
     if (!title) throw new HttpError(400, 'Intitulé requis');
-    return (await db.insert('tasks', { user_id: c.user.id, title }))[0];
+    const row = { user_id: c.user.id, title };
+    if (c.body.due_at) { const d = Date.parse(c.body.due_at); if (!Number.isFinite(d)) throw new HttpError(400, 'Date invalide'); row.due_at = new Date(d).toISOString(); }
+    return (await db.insert('tasks', row))[0];
   });
 
   add('PATCH', '/api/tasks/:id', 'user', async (c) => {
     const patch = {};
     if (typeof c.body.done === 'boolean') patch.done = c.body.done;
     if (typeof c.body.title === 'string' && c.body.title.trim()) patch.title = c.body.title.trim().slice(0, 300);
+    if (['proposed', 'confirmed'].includes(c.body.status)) patch.status = c.body.status;
+    if (c.body.due_at === null) patch.due_at = null;
+    else if (c.body.due_at) { const d = Date.parse(c.body.due_at); if (!Number.isFinite(d)) throw new HttpError(400, 'Date invalide'); patch.due_at = new Date(d).toISOString(); }
     if (!Object.keys(patch).length) throw new HttpError(400, 'Rien à modifier');
     const rows = await db.update('tasks', { id: eq(uuidParam(c.params.id)), user_id: eq(c.user.id) }, patch);
     if (!rows.length) throw new HttpError(404, 'Tâche introuvable');
@@ -581,11 +587,22 @@ function createApp(cfg = loadConfig()) {
         filters: { user_id: eq(uid), contact_name: eq(contact.name), app: eq(contact.app) }, order: 'created_at.desc', limit: 6,
       }),
     ]);
+    // Rendez-vous : activé par contact (mode « rdvask » = à valider par toi, « rdvauto » = confirmé automatiquement)
+    const cmodes = String(contact.mode || '').split(',');
+    let rdvCtx = null;
+    if (cmodes.includes('rdvask') || cmodes.includes('rdvauto')) {
+      const nowMs = Date.now();
+      const upcoming = (await db.list('tasks', { filters: { user_id: eq(uid) }, order: 'created_at.desc', limit: 200 }).catch(() => []))
+        .filter((t) => t.due_at && !t.done && Date.parse(t.due_at) > nowMs && t.status !== 'refused')
+        .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at)).slice(0, 10)
+        .map((t) => `${new Intl.DateTimeFormat('fr-FR', { timeZone: cfg.tz, dateStyle: 'full', timeStyle: 'short' }).format(new Date(t.due_at))}${t.status === 'proposed' ? ' (à valider)' : ''}`);
+      rdvCtx = { auto: cmodes.includes('rdvauto'), availability: settings.availability || '', upcoming };
+    }
     const msgs = [{
       role: 'system',
       content: autoReplySystemPrompt({
         name: profile.display_name, tone: settings.tone, rules: rules.map((r) => r.text),
-        now: localTimeString(cfg.tz), contact: contact.name, mode: contact.mode, note: contact.note, teaseFirst: Math.random() < 0.25,
+        now: localTimeString(cfg.tz), contact: contact.name, mode: contact.mode, note: contact.note, teaseFirst: Math.random() < 0.25, rdv: rdvCtx,
       }),
     }];
     // Fusionne les messages consécutifs du même rôle (certains fournisseurs exigent l'alternance)
@@ -615,6 +632,7 @@ function createApp(cfg = loadConfig()) {
     if (!order.length) throw new HttpError(503, 'Aucun fournisseur IA configuré');
 
     let reply = null;
+    let rdvOut = null;
     let status = 'replied';
     let providerId = null;
     try {
@@ -629,6 +647,27 @@ function createApp(cfg = loadConfig()) {
           out = r2.text.replace(/^["«\s]+|["»\s]+$/g, '').slice(0, 500);
         } catch (e2) { console.error('[autoreply] relance', e2.message); }
       }
+      // Rendez-vous : on retire la ligne [RDV: …] du message envoyé et on crée la tâche
+      if (rdvCtx) {
+        const tag = /\[RDV:\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})\s*(?:\|\s*([^\]]*))?\]/i.exec(out);
+        if (tag) {
+          out = out.replace(tag[0], '').replace(/[ \t]+\n/g, '\n').trim() || 'C’est noté.';
+          const at = zonedToUtc(+tag[1], +tag[2], +tag[3], +tag[4], +tag[5], cfg.tz);
+          if (Number.isFinite(at) && at > Date.now() && at < Date.now() + 180 * 86400000) {
+            const motif = clampStr(tag[6] || '', 120);
+            const clash = (await db.list('tasks', { filters: { user_id: eq(uid) }, order: 'created_at.desc', limit: 200 }).catch(() => []))
+              .some((t) => t.due_at && !t.done && t.status !== 'refused' && Math.abs(Date.parse(t.due_at) - at) < 45 * 60000);
+            const rdvStatus = rdvCtx.auto && !clash ? 'confirmed' : 'proposed';
+            try {
+              const [t] = await db.insert('tasks', {
+                user_id: uid, title: `RDV avec ${contact.name}${motif ? ' — ' + motif : ''}`.slice(0, 300),
+                due_at: new Date(at).toISOString(), status: rdvStatus, contact_name: contact.name,
+              });
+              rdvOut = { id: t.id, title: t.title, due_at: t.due_at, status: rdvStatus, conflict: clash };
+            } catch (e) { console.error('[rdv] création impossible (colonnes SQL à ajouter ?)', e.message); }
+          } else console.log('[rdv] date invalide ou hors limites, ignorée :', tag[0]);
+        }
+      }
       if (!out || /\[NE_PAS_REPONDRE\]/i.test(out)) { status = 'skipped'; console.log(`[autoreply] pas de réponse (mode ${contact.mode}) pour « ${incoming.slice(0, 60)} »`); }
       else reply = out;
     } catch (e) {
@@ -638,7 +677,7 @@ function createApp(cfg = loadConfig()) {
     await db.insert('activity', {
       user_id: uid, app: contact.app, contact_name: contact.name, incoming, reply: reply || '', status, provider: providerId,
     }).catch((e) => console.error('[activity]', e.message));
-    return { reply, status, provider: providerId };
+    return { reply, status, provider: providerId, ...(rdvOut ? { rdv: rdvOut } : {}) };
   });
 
   // ============ Fichiers (Cloudflare R2) ============

@@ -10,9 +10,10 @@ const MODES = [
   ['pro', 'Professionnel'], ['brief', 'Très bref'], ['ack', 'Accusé de réception'],
 ];
 // Un contact = un style de base + (en option) la « roue libre », stockés ensemble : « friend,roast ».
-const splitMode = (m) => { const p = String(m || 'default').split(','); return { base: p.find((x) => x !== 'roast' && x !== 'libre' && x !== 'zero') || 'default', roast: p.includes('roast'), libre: p.includes('libre'), zero: p.includes('zero') }; };
-const joinMode = (base, roast, libre, zero) => { const o = []; if (base && base !== 'default') o.push(base); if (libre) o.push('libre'); if (zero) o.push('zero'); if (roast) o.push('roast'); return o.length ? o.join(',') : 'default'; };
-const modeLabels = (m) => { const { base, roast, libre, zero } = splitMode(m); return [base !== 'default' ? (MODES.find(([k]) => k === base) || MODES[0])[1] : null, libre ? 'Mode libre 🔓' : null, zero ? 'Sans filtre 🔥' : null, roast ? 'Chambreur 😈' : null].filter(Boolean); };
+const ADDON_KEYS = ['roast', 'libre', 'zero', 'rdvask', 'rdvauto'];
+const splitMode = (m) => { const p = String(m || 'default').split(','); return { base: p.find((x) => !ADDON_KEYS.includes(x)) || 'default', roast: p.includes('roast'), libre: p.includes('libre'), zero: p.includes('zero'), rdv: p.includes('rdvauto') ? 'rdvauto' : p.includes('rdvask') ? 'rdvask' : '' }; };
+const joinMode = (base, roast, libre, zero, rdv) => { const o = []; if (base && base !== 'default') o.push(base); if (libre) o.push('libre'); if (zero) o.push('zero'); if (rdv) o.push(rdv); if (roast) o.push('roast'); return o.length ? o.join(',') : 'default'; };
+const modeLabels = (m) => { const { base, roast, libre, zero, rdv } = splitMode(m); return [base !== 'default' ? (MODES.find(([k]) => k === base) || MODES[0])[1] : null, libre ? 'Mode libre 🔓' : null, zero ? 'Sans filtre 🔥' : null, rdv === 'rdvauto' ? 'RDV auto 📅' : rdv === 'rdvask' ? 'RDV à valider 📅' : null, roast ? 'Chambreur 😈' : null].filter(Boolean); };
 
 export function mountContacts(root) {
   let contacts = [];
@@ -71,7 +72,9 @@ export function mountContacts(root) {
     const roast = h('input', { type: 'checkbox', checked: cur.roast });
     const libre = h('input', { type: 'checkbox', checked: cur.libre });
     const zero = h('input', { type: 'checkbox', checked: cur.zero });
-    const mode = { get value() { return joinMode(base.value, roast.checked, libre.checked, zero.checked); } };
+    const rdv = h('select', { class: 'input', 'aria-label': 'Rendez-vous' },
+      [['', 'Désactivé'], ['rdvask', 'Proposer, je valide'], ['rdvauto', 'Fixer automatiquement']].map(([k, l]) => h('option', { value: k, selected: cur.rdv === k }, l)));
+    const mode = { get value() { return joinMode(base.value, roast.checked, libre.checked, zero.checked, rdv.value); } };
     const note = h('input', { class: 'input', value: c && c.note ? c.note : '', placeholder: 'Consigne (ex. « C’est mon frère, tutoie-le »)', maxlength: '200' });
     const modeHint = h('p', { class: 'muted small' });
     const paintHint = () => { modeHint.textContent = zero.checked ? 'Mode zéro restriction : Kora pense et parle librement, avec ses propres avis, sans filtre ni morale. À réserver aux contacts qui l’ont demandé.' : libre.checked && !roast.checked ? 'Kora parle librement comme toi avec ce proche : décontractée, sarcastique, argot et emojis, elle répond même aux petits messages. Elle se tait seulement en cas de vraie urgence ou de détresse.' : roast.checked ? 'Kora répond calmement aux vannes de ce pote en lui renvoyant la pareille, et lui lance parfois une petite pique en premier. Pour un simple bonjour, elle répond normalement. Jamais de physique, famille, santé ou sujets sensibles.' : ''; modeHint.hidden = !modeHint.textContent; };
@@ -80,7 +83,7 @@ export function mountContacts(root) {
       h('label', { class: 'field' }, h('span', {}, libre, ' Mode libre 🔓 (parle comme un pote, répond à tout, même « hmm »)')),
       h('label', { class: 'field' }, h('span', {}, zero, ' Sans filtre 🔥 (franc, cru, avis tranchés, sans langue de bois)')),
       h('label', { class: 'field' }, h('span', {}, roast, ' Chambreur 😈 (renvoie les vannes, parfois en premier)')));
-    return { name, app, phone, mode, base, roastRow, note, modeHint };
+    return { name, app, phone, mode, base, roastRow, rdv, note, modeHint };
   }
 
   function editSheet(c) {
@@ -102,6 +105,7 @@ export function mountContacts(root) {
       h('label', { class: 'field' }, 'Mode de réponse', f.base),
       f.roastRow,
       f.modeHint,
+      h('label', { class: 'field' }, 'Rendez-vous (Kora peut en fixer pour moi)', f.rdv),
       h('label', { class: 'field' }, 'Consigne pour ce contact (facultatif)', f.note),
       h('p', { class: 'muted small' }, 'Le nom doit correspondre à celui affiché dans la notification de l’application.'),
       h('div', { class: 'row-actions' },
@@ -134,6 +138,7 @@ export function mountContacts(root) {
       h('label', { class: 'field' }, 'Mode de réponse', f.base),
       f.roastRow,
       f.modeHint,
+      h('label', { class: 'field' }, 'Rendez-vous (Kora peut en fixer pour moi)', f.rdv),
       h('label', { class: 'field' }, 'Consigne pour ce contact (facultatif)', f.note),
       h('button', { class: 'btn primary block', type: 'submit' }, 'Ajouter')),
     });

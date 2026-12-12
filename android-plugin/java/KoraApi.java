@@ -12,12 +12,13 @@ final class KoraApi {
     private KoraApi() {}
 
     /** Retourne le texte de réponse à envoyer, ou null s'il ne faut pas répondre. */
-    static String autoReply(KoraPrefs p, String app, String contact, String text) throws Exception {
+    static String autoReply(KoraPrefs p, String app, String contact, String text, org.json.JSONArray history) throws Exception {
         if (p.backendUrl().isEmpty() || p.deviceToken().isEmpty()) {
             p.log("Impossible d'appeler Kora : " + (p.deviceToken().isEmpty() ? "jeton appareil absent (Réglages → Appareils → Connecter ce téléphone)" : "adresse du serveur absente"));
             return null;
         }
         JSONObject body = new JSONObject().put("app", app).put("contact", contact).put("text", text);
+        if (history != null && history.length() > 0) body.put("history", history);
         HttpURLConnection c = (HttpURLConnection) new URL(p.backendUrl() + "/api/autoreply").openConnection();
         try {
             c.setRequestMethod("POST");
@@ -34,6 +35,19 @@ final class KoraApi {
                 byte[] buf = new byte[4096]; int n;
                 while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
                 JSONObject r = new JSONObject(bo.toString("UTF-8"));
+                JSONObject rdv = r.optJSONObject("rdv");
+                if (rdv != null) {
+                    try {
+                        boolean ok = "confirmed".equals(rdv.optString("status"));
+                        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.ROOT);
+                        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                        long at = f.parse(rdv.getString("due_at")).getTime();
+                        String title = rdv.optString("title", "Rendez-vous");
+                        if (ok) KoraReminders.add(p.ctx, p, rdv.getString("id"), at, title);
+                        KoraReminders.notifyNow(p.ctx, ok ? "Rendez-vous pris" : "Rendez-vous à valider", title + " · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new java.util.Date(at)), (int) (at % 100000));
+                        p.log("Rendez-vous " + (ok ? "confirmé" : "proposé (à valider dans Tâches)") + " : " + title);
+                    } catch (Exception e) { p.log("Rendez-vous : lecture impossible (" + e.getMessage() + ")"); }
+                }
                 String reply = r.isNull("reply") ? null : r.optString("reply", null);
                 if (reply == null || reply.trim().isEmpty()) {
                     p.log("Serveur Kora : pas de réponse · " + r.optString("status", "?") + (r.has("reason") ? " : " + r.optString("reason") : ""));

@@ -152,6 +152,11 @@ export function mountSettings(root, params = {}) {
   const rules = card(h('span', {}, icon('check'), ' Règles de Kora'),
     h('p', { class: 'muted small' }, 'Ex. « Ne réponds jamais avant 8h », « Tutoie toujours ». Appliquées au chat et aux réponses automatiques.'),
     ...listEditor('rules', 'text', 'Nouvelle règle', 'Nouvelle règle…'));
+  const avail = h('textarea', { class: 'input', rows: '3', maxlength: '400', placeholder: 'Ex. Lundi à vendredi 16h–19h, samedi matin. Pas le dimanche.', 'aria-label': 'Mes disponibilités' }, state.settings.availability || '');
+  const rdvCard = card(h('span', {}, icon('task'), ' Rendez-vous'),
+    h('p', { class: 'muted small' }, 'Pour les contacts où tu as activé « Rendez-vous », Kora propose des créneaux dans tes disponibilités. Un rendez-vous confirmé apparaît dans Tâches et déclenche une alarme sur ton téléphone.'),
+    h('label', { class: 'field' }, 'Mes disponibilités', avail),
+    h('button', { class: 'btn primary', type: 'button', onClick: () => saveSettings({ availability: avail.value.trim() }).then(() => toast('Disponibilités enregistrées', 'info')).catch(() => {}) }, 'Enregistrer'));
   const memories = card(h('span', {}, icon('layers'), ' Mémoire'),
     h('p', { class: 'muted small' }, 'Ce que Kora sait de toi. Utilisée dans le chat uniquement, jamais dans les réponses aux contacts.'),
     ...listEditor('memories', 'content', 'Nouveau souvenir', 'Retenir une information…'));
@@ -273,6 +278,7 @@ export function mountSettings(root, params = {}) {
     { id: 'look', title: 'Apparence', hint: () => `Thème ${String(state.settings.theme || '').toLowerCase()}`, icon: 'moon', el: appearance },
     { id: 'ai', title: 'Intelligence', hint: () => 'Modèle, ton, fuseau horaire', icon: 'bolt', el: ai },
     { id: 'rules', title: 'Règles de Kora', hint: () => 'Ce que Kora peut ou ne peut pas faire', icon: 'check', el: rules },
+    { id: 'rdv', title: 'Rendez-vous', hint: () => (state.settings.availability ? 'Disponibilités définies' : 'Tes disponibilités pour Kora'), icon: 'task', el: rdvCard },
     { id: 'memory', title: 'Mémoire', hint: () => 'Ce que Kora retient de toi', icon: 'layers', el: memories },
     { id: 'data', title: 'Données & stockage', hint: () => 'Espace utilisé, nettoyage', icon: 'trash', el: dataCard },
     { id: 'devices', title: 'Appareils', hint: () => 'Jeton de la réponse automatique', icon: 'key', el: devCard },
