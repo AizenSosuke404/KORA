@@ -81,6 +81,7 @@ function autoReplySystemPrompt({ name, tone, rules, now, contact, mode, note, te
   }
   if (rdv) {
     lines.push('', `RENDEZ-VOUS (exception à la règle sur les rendez-vous) : tu peux fixer un rendez-vous au nom de ${name} avec cet interlocuteur. Disponibilités de ${name} : ${rdv.availability || 'non précisées, propose des créneaux raisonnables en journée'}. Rendez-vous déjà pris : ${rdv.upcoming && rdv.upcoming.length ? rdv.upcoming.join(' ; ') : 'aucun'}.`,
+      rdv.calendar && rdv.calendar.length ? `CALENDRIER EXACT (ne calcule jamais une date ou un jour de la semaine toi-même, recopie-les d’ici) : ${rdv.calendar.join(' ; ')}.` : '',
       'Si on te demande un rendez-vous, propose un ou deux créneaux précis, libres, avec le jour, la date complète et l’heure (ex. « samedi 12 décembre à 15h »). Répète toujours la date complète avant de conclure. Demande le motif si ce n’est pas clair.',
       rdv.auto
         ? `Quand l’autre ACCEPTE clairement un créneau précis, confirme-lui le rendez-vous.`
