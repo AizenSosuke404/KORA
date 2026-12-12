@@ -596,7 +596,9 @@ function createApp(cfg = loadConfig()) {
         .filter((t) => t.due_at && !t.done && Date.parse(t.due_at) > nowMs && t.status !== 'refused')
         .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at)).slice(0, 10)
         .map((t) => `${new Intl.DateTimeFormat('fr-FR', { timeZone: cfg.tz, dateStyle: 'full', timeStyle: 'short' }).format(new Date(t.due_at))}${t.status === 'proposed' ? ' (à valider)' : ''}`);
-      rdvCtx = { auto: cmodes.includes('rdvauto'), availability: settings.availability || '', upcoming };
+      const dayFmt = new Intl.DateTimeFormat('fr-FR', { timeZone: cfg.tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      const calendar = Array.from({ length: 15 }, (_, i) => `${i === 0 ? 'aujourd’hui' : i === 1 ? 'demain' : 'dans ' + i + ' jours'} = ${dayFmt.format(new Date(nowMs + i * 86400000))}`);
+      rdvCtx = { auto: cmodes.includes('rdvauto'), availability: settings.availability || '', upcoming, calendar };
     }
     const msgs = [{
       role: 'system',
