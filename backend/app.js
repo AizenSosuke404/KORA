@@ -156,7 +156,14 @@ function createApp(cfg = loadConfig()) {
     if (Number.isInteger(b.retention_days) && b.retention_days >= 0 && b.retention_days <= 3650) patch.retention_days = b.retention_days;
     if (typeof b.tone === 'string' && b.tone.trim()) patch.tone = b.tone.trim().slice(0, 80);
     if (typeof b.availability === 'string') patch.availability = b.availability.trim().slice(0, 400);
-    if (typeof b.busy_reason === 'string' && Object.prototype.hasOwnProperty.call(BUSY_REASONS, b.busy_reason)) patch.busy_reason = b.busy_reason;
+    if (typeof b.busy_reason === 'string') {
+      if (Object.prototype.hasOwnProperty.call(BUSY_REASONS, b.busy_reason)) patch.busy_reason = b.busy_reason;
+      else if (b.busy_reason.startsWith('custom:')) {
+        const txt = b.busy_reason.slice(7).replace(/[\[\]\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (!txt) throw new HttpError(400, 'Écris ta situation (ex. « en train de manger »)');
+        patch.busy_reason = `custom:${txt}`;
+      }
+    }
     if (Number.isInteger(b.game_minutes) && b.game_minutes >= 0 && b.game_minutes <= 720) { patch.game_until = b.game_minutes > 0 ? new Date(Date.now() + b.game_minutes * 60000).toISOString() : null; patch.busy_since = b.game_minutes > 0 ? new Date().toISOString() : null; patch.busy_auto = false; }
     if (!Object.keys(patch).length) throw new HttpError(400, 'Rien à modifier');
     await getSettings(c.user.id);
