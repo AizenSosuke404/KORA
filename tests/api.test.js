@@ -536,7 +536,11 @@ test('mode jeu : message transmis en tâche, réservé aux contacts autorisés, 
   assert.ok(!/\[MSG/.test(r.json.reply));
   assert.match(ai.calls.at(-1).body.messages[0].content, /MODE OCCUPÉ.*en réunion/);
   assert.equal(r.json.note.urgent, true);
-  assert.equal((await api('PATCH', '/api/settings', { token: A, body: { busy_reason: 'inconnu' } })).status, 400);
+  assert.equal((await api('PATCH', '/api/settings', { token: A, body: { busy_reason: 'custom:' } })).status, 400);
+  await api('PATCH', '/api/settings', { token: A, body: { busy_reason: 'custom:en train de manger [x]' } });
+  await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Pote Jeu', text: 'coucou 2' } });
+  assert.match(ai.calls.at(-1).body.messages[0].content, /est en train de manger x en ce moment/);
+  await api('PATCH', '/api/settings', { token: A, body: { busy_reason: 'meeting' } });
   assert.match(sb.table('tasks').find((t) => t.contact_name === 'Pote Jeu').title, /^🚨 Pote Jeu : Maman demande/);
   // le Daron (sans l'option) n'est pas concerné
   const d = await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Daron', text: 'MSG_OK salut' } });
