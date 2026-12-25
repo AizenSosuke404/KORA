@@ -74,15 +74,20 @@ export function mountHome(root) {
   syncZen();
 
   // ---- Mode occupé : Kora prévient les contacts autorisés (en partie, en réunion, au volant…), prend leurs messages et leurs demandes de rendez-vous
-  const REASONS = [['game', 'En partie 🎮'], ['meeting', 'En réunion 💼'], ['drive', 'Au volant 🚗'], ['sleep', 'Je dors 😴'], ['prayer', 'En prière 🙏']];
+  const REASONS = [['game', 'En partie 🎮'], ['meeting', 'En réunion 💼'], ['drive', 'Au volant 🚗'], ['sleep', 'Je dors 😴'], ['prayer', 'En prière 🙏'], ['custom', 'Autre ✏️']];
   const gameBox = h('div', { class: 'grow stack' });
   let reason = 'game';
   try { reason = localStorage.getItem('kora.busy.reason') || 'game'; } catch { /* sans stockage */ }
   if (!REASONS.some(([k]) => k === reason)) reason = 'game';
-  const reasonLabel = (k) => (REASONS.find(([x]) => x === k) || REASONS[0])[1];
+  let customText = '';
+  try { customText = localStorage.getItem('kora.busy.custom') || ''; } catch { /* sans stockage */ }
+  const reasonLabel = (k) => (String(k).startsWith('custom:') ? `✏️ ${String(k).slice(7)}` : (REASONS.find(([x]) => x === k) || REASONS[0])[1]);
   const gameActive = () => !!(state.settings.game_until && Date.parse(state.settings.game_until) > Date.now());
-  const setGame = (minutes) => saveSettings({ game_minutes: minutes, busy_reason: reason })
+  const setGame = (minutes) => {
+    if (minutes && reason === 'custom' && !customText.trim()) { toast('Écris ta situation (ex. « en train de manger »)', 'info'); return Promise.resolve(); }
+    return saveSettings({ game_minutes: minutes, ...(minutes ? { busy_reason: reason === 'custom' ? `custom:${customText.trim()}` : reason } : {}) })
     .then(() => toast(minutes ? 'Mode occupé activé : Kora répond à ta place aux contacts autorisés' : 'Mode occupé terminé', 'info')).catch(() => {});
+  };
   let minutes = 720; // durée choisie quand on allume (720 = jusqu'à l'arrêt, 12 h maximum)
   try { minutes = Number(localStorage.getItem('kora.busy.minutes')) || 720; } catch { /* sans stockage */ }
   const DURATIONS = [['1 h', 60], ['2 h', 120], ['3 h', 180], ['Jusqu’à l’arrêt', 720]];
@@ -103,6 +108,10 @@ export function mountHome(root) {
     if (!on) {
       kids.push(h('div', { class: 'chips' }, REASONS.map(([k, l]) => h('button', { class: 'chip' + (reason === k ? ' on' : ''), type: 'button', 'aria-pressed': String(reason === k),
         onClick: () => { reason = k; try { localStorage.setItem('kora.busy.reason', k); } catch { /* ignoré */ } paintGame(); } }, l))));
+      if (reason === 'custom') {
+        kids.push(h('input', { class: 'input', maxlength: '60', value: customText, placeholder: 'Ex. en train de manger, au match, chez le médecin…', 'aria-label': 'Ma situation',
+          onInput: (e) => { customText = e.target.value; try { localStorage.setItem('kora.busy.custom', customText); } catch { /* ignoré */ } } }));
+      }
       kids.push(h('div', { class: 'chips' }, DURATIONS.map(([l, m]) => h('button', { class: 'chip small' + (minutes === m ? ' on' : ''), type: 'button', 'aria-pressed': String(minutes === m),
         onClick: () => { minutes = m; try { localStorage.setItem('kora.busy.minutes', String(m)); } catch { /* ignoré */ } paintGame(); } }, l))));
     }
