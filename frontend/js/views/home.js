@@ -83,22 +83,30 @@ export function mountHome(root) {
   const gameActive = () => !!(state.settings.game_until && Date.parse(state.settings.game_until) > Date.now());
   const setGame = (minutes) => saveSettings({ game_minutes: minutes, busy_reason: reason })
     .then(() => toast(minutes ? 'Mode occupé activé : Kora répond à ta place aux contacts autorisés' : 'Mode occupé terminé', 'info')).catch(() => {});
+  let minutes = 720; // durée choisie quand on allume (720 = jusqu'à l'arrêt, 12 h maximum)
+  try { minutes = Number(localStorage.getItem('kora.busy.minutes')) || 720; } catch { /* sans stockage */ }
+  const DURATIONS = [['1 h', 60], ['2 h', 120], ['3 h', 180], ['Jusqu’à l’arrêt', 720]];
   function paintGame() {
     const on = gameActive();
     const until = on ? new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(state.settings.game_until)) : '';
     const cur = on ? (state.settings.busy_reason || 'game') : reason;
-    gameBox.replaceChildren(
+    const sw = h('button', { class: 'switch' + (on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': 'Mode occupé',
+      onClick: () => setGame(on ? 0 : minutes) }, h('i', {}));
+    const kids = [
       h('h2', { class: 'sec-title' }, icon('bolt'), ' Mode occupé ⏳'),
-      h('p', { class: 'muted small' }, on
-        ? `${reasonLabel(cur)} · actif jusqu’à ${until}. Kora prévient les contacts autorisés, note leurs messages dans Tâches et propose des rendez-vous.`
-        : 'Choisis ta situation puis une durée : Kora prévient les contacts autorisés, prend leurs messages et leurs demandes de rendez-vous.'),
-      on
-        ? h('button', { class: 'btn block', type: 'button', onClick: () => setGame(0) }, 'Terminer le mode occupé')
-        : [
-          h('div', { class: 'filters' }, REASONS.map(([k, l]) => h('button', { class: 'chip' + (reason === k ? ' on' : ''), type: 'button', 'aria-pressed': String(reason === k),
-            onClick: () => { reason = k; try { localStorage.setItem('kora.busy.reason', k); } catch { /* ignoré */ } paintGame(); } }, l))),
-          h('div', { class: 'filters' }, [['1 h', 60], ['2 h', 120], ['3 h', 180], ['Jusqu’à l’arrêt', 720]].map(([l, m]) =>
-            h('button', { class: 'chip small', type: 'button', onClick: () => setGame(m) }, `Activer ${l.toLowerCase()}`)))]);
+      h('div', { class: 'set-row' },
+        h('div', { class: 'grow' }, h('strong', {}, on ? `${reasonLabel(cur)} · actif jusqu’à ${until}` : 'Désactivé'),
+          h('p', { class: 'muted small' }, on
+            ? 'Les contacts cochés « Mode occupé » reçoivent « il est occupé, il te rappelle ». Coupe-le quand tu as fini.'
+            : 'Allume-le avant ta partie : seuls les contacts cochés « Mode occupé » sont prévenus.')),
+        sw)];
+    if (!on) {
+      kids.push(h('div', { class: 'chips' }, REASONS.map(([k, l]) => h('button', { class: 'chip' + (reason === k ? ' on' : ''), type: 'button', 'aria-pressed': String(reason === k),
+        onClick: () => { reason = k; try { localStorage.setItem('kora.busy.reason', k); } catch { /* ignoré */ } paintGame(); } }, l))));
+      kids.push(h('div', { class: 'chips' }, DURATIONS.map(([l, m]) => h('button', { class: 'chip small' + (minutes === m ? ' on' : ''), type: 'button', 'aria-pressed': String(minutes === m),
+        onClick: () => { minutes = m; try { localStorage.setItem('kora.busy.minutes', String(m)); } catch { /* ignoré */ } paintGame(); } }, l))));
+    }
+    gameBox.replaceChildren(...kids);
   }
   paintGame();
 
