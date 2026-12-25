@@ -46,6 +46,12 @@ const BUSY_REASONS = {
   prayer: { label: 'En prière 🙏', phrase: 'en prière', extra: '' },
 };
 
+// Situation « Autre » : le texte libre de l'utilisateur (« custom:en train de manger ») devient la phrase
+function busyInfo(reason) {
+  if (typeof reason === 'string' && reason.startsWith('custom:') && reason.length > 7) return { phrase: reason.slice(7), extra: '' };
+  return BUSY_REASONS[reason] || BUSY_REASONS.game;
+}
+
 function parseModes(value) {
   const parts = String(value == null ? 'default' : value).split(',').map((x) => x.trim()).filter(Boolean);
   if (!parts.length || parts.length > 6 || new Set(parts).size !== parts.length) return null;
@@ -90,7 +96,7 @@ function autoReplySystemPrompt({ name, tone, rules, now, contact, mode, note, te
       : 'Ne lance aucune pique de ta propre initiative cette fois : ne chambre que s’il te chambre.');
   }
   if (game) {
-    lines.push('', `MODE OCCUPÉ (prioritaire) : ${name} est ${(BUSY_REASONS[game.reason] || BUSY_REASONS.game).phrase} en ce moment et ne peut pas répondre${game.until ? ` (jusqu’à ${game.until} environ)` : ''}. Dis-le naturellement et simplement à l’interlocuteur, dis que ${name} le recontactera dès qu’il sera disponible, sans le répéter à chaque message si c’est déjà dit plus haut dans la conversation.${game.alreadyTold ? ` Tu l’as DÉJÀ prévenu pendant cette période : ne redis plus que ${name} est occupé (sauf s’il le demande) ; réponds simplement à ce qu’il dit et prends son message s’il en laisse un.` : ''}${(BUSY_REASONS[game.reason] || BUSY_REASONS.game).extra}`,
+    lines.push('', `MODE OCCUPÉ (prioritaire) : ${name} est ${busyInfo(game.reason).phrase} en ce moment et ne peut pas répondre${game.until ? ` (jusqu’à ${game.until} environ)` : ''}. Dis-le naturellement et simplement à l’interlocuteur, dis que ${name} le recontactera dès qu’il sera disponible, sans le répéter à chaque message si c’est déjà dit plus haut dans la conversation.${game.alreadyTold ? ` Tu l’as DÉJÀ prévenu pendant cette période : ne redis plus que ${name} est occupé (sauf s’il le demande) ; réponds simplement à ce qu’il dit et prends son message s’il en laisse un.` : ''}${busyInfo(game.reason).extra}`,
       `Propose-lui : de laisser un message que tu transmettras à ${name}${rdv ? ' ; ou de fixer un rendez-vous' : ''}. Tu ne réponds pas sur le fond à la place de ${name} (pas de décision, pas d’argent, pas de promesse).`,
       'Quand l’autre laisse un message ou une information à transmettre, accuse réception brièvement et ajoute à la toute fin une ligne seule : [MSG: résumé fidèle en une ou deux phrases, avec ce qu’il demande]. Si c’est réellement urgent (urgence, personne en danger, délai très court), écris [MSG!: résumé] à la place. N’ajoute cette ligne que lorsqu’il y a un vrai message à transmettre, jamais pour un simple « salut » ni deux fois pour le même message.');
   }
