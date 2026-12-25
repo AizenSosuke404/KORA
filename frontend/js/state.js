@@ -78,6 +78,18 @@ export function setAppPref(name, on) {
   return v;
 }
 
+// Mode occupé automatique (propre à ce téléphone) : { on, pkgs:[packages des jeux surveillés] }
+const GAME_KEY = 'kora.autogame';
+export function getAutoGame() {
+  try { const v = JSON.parse(localStorage.getItem(GAME_KEY) || '{}'); return { on: !!v.on, pkgs: Array.isArray(v.pkgs) ? v.pkgs : [] }; } catch { return { on: false, pkgs: [] }; }
+}
+export async function setAutoGame(cfg) {
+  const v = { ...getAutoGame(), ...cfg };
+  try { localStorage.setItem(GAME_KEY, JSON.stringify(v)); } catch { /* l'état natif fait foi */ }
+  if (native.available) await native.syncGame({ enabled: v.on, pkgs: v.pkgs });
+  return v;
+}
+
 // Pousse la config (contacts autorisés, interrupteur, apps activées) au service Android
 export async function syncNative() {
   if (!native.available || !state.settings) return;
@@ -89,6 +101,8 @@ export async function syncNative() {
       contacts: contacts.filter((c) => c.auto_reply).map((c) => ({ name: c.name, app: c.app, phone: c.phone || '' })),
       apps: getAppPrefs(),
     });
+    const g = getAutoGame();
+    await native.syncGame({ enabled: g.on, pkgs: g.pkgs });
   } catch { /* le service se resynchronisera tout seul */ }
   syncReminders();
 }

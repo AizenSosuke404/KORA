@@ -10,7 +10,7 @@ const { makeRouter, streamWithFallback, completeWithFallback } = require('./lib/
 const { makeR2 } = require('./lib/r2');
 const { runCommand } = require('./lib/commands');
 const { makeRetention, TARGETS } = require('./lib/retention');
-const { chatSystemPrompt, autoReplySystemPrompt, TITLE_SYSTEM, CONTACT_MODES, parseModes } = require('./lib/prompts');
+const { chatSystemPrompt, autoReplySystemPrompt, TITLE_SYSTEM, CONTACT_MODES, parseModes, BUSY_REASONS } = require('./lib/prompts');
 const crypto = require('node:crypto');
 const {
   isUuid, eq, gte, clampStr, HttpError, startOfDayIso, localTimeString, zonedToUtc, makeLimiter, normName, digits, sha256,
@@ -156,10 +156,31 @@ function createApp(cfg = loadConfig()) {
     if (Number.isInteger(b.retention_days) && b.retention_days >= 0 && b.retention_days <= 3650) patch.retention_days = b.retention_days;
     if (typeof b.tone === 'string' && b.tone.trim()) patch.tone = b.tone.trim().slice(0, 80);
     if (typeof b.availability === 'string') patch.availability = b.availability.trim().slice(0, 400);
+    if (typeof b.busy_reason === 'string' && Object.prototype.hasOwnProperty.call(BUSY_REASONS, b.busy_reason)) patch.busy_reason = b.busy_reason;
+    if (Number.isInteger(b.game_minutes) && b.game_minutes >= 0 && b.game_minutes <= 720) { patch.game_until = b.game_minutes > 0 ? new Date(Date.now() + b.game_minutes * 60000).toISOString() : null; patch.busy_since = b.game_minutes > 0 ? new Date().toISOString() : null; patch.busy_auto = false; }
     if (!Object.keys(patch).length) throw new HttpError(400, 'Rien à modifier');
     await getSettings(c.user.id);
     patch.updated_at = new Date().toISOString();
     return (await db.update('settings', { user_id: eq(c.user.id) }, patch))[0];
+  });
+
+  // Mode occupé automatique : le téléphone signale qu'un jeu est ouvert (bail de 15 min renouvelé toutes les minutes) ou fermé.
+  add('POST', '/api/busy/auto', 'any', async (c) => {
+    const uid = c.user.id;
+    const settings = await getSettings(uid);
+    const now = Date.now();
+    const active = settings.game_until && Date.parse(settings.game_until) > now;
+    if (c.body.active === true) {
+      if (active && !settings.busy_auto) return { ok: true, manual: true }; // un mode occupé choisi à la main n'est jamais écrasé
+      const patch = { game_until: new Date(now + 15 * 60000).toISOString(), busy_reason: 'game', busy_auto: true, updated_at: new Date().toISOString() };
+      if (!(active && settings.busy_auto)) patch.busy_since = new Date().toISOString();
+      await db.update('settings', { user_id: eq(uid) }, patch);
+      return { ok: true, active: true };
+    }
+    if (settings.busy_auto) {
+      await db.update('settings', { user_id: eq(uid) }, { game_until: null, busy_since: null, busy_auto: false, updated_at: new Date().toISOString() });
+    }
+    return { ok: true, active: false };
   });
 
   // ============ Conversations ============
@@ -589,8 +610,15 @@ function createApp(cfg = loadConfig()) {
     ]);
     // Rendez-vous : activé par contact (mode « rdvask » = à valider par toi, « rdvauto » = confirmé automatiquement)
     const cmodes = String(contact.mode || '').split(',');
+    const gameOn = cmodes.includes('game') && settings.game_until && Date.parse(settings.game_until) > Date.now();
+    let alreadyTold = false;
+    if (gameOn && settings.busy_since) {
+      const sent = await db.list('activity', { filters: { user_id: eq(uid), status: eq('replied'), created_at: gte(settings.busy_since) }, select: 'contact_name,app', limit: 200 }).catch(() => []);
+      alreadyTold = sent.some((a) => normName(a.contact_name) === normName(contact.name) && a.app === app);
+    }
+    const gameCtx = gameOn ? { alreadyTold, reason: settings.busy_reason || 'game', until: new Intl.DateTimeFormat('fr-FR', { timeZone: cfg.tz, hour: '2-digit', minute: '2-digit' }).format(new Date(settings.game_until)) } : null;
     let rdvCtx = null;
-    if (cmodes.includes('rdvask') || cmodes.includes('rdvauto')) {
+    if (cmodes.includes('rdvask') || cmodes.includes('rdvauto') || gameOn) {
       const nowMs = Date.now();
       const upcoming = (await db.list('tasks', { filters: { user_id: eq(uid) }, order: 'created_at.desc', limit: 200 }).catch(() => []))
         .filter((t) => t.due_at && !t.done && Date.parse(t.due_at) > nowMs && t.status !== 'refused')
@@ -598,13 +626,13 @@ function createApp(cfg = loadConfig()) {
         .map((t) => `${new Intl.DateTimeFormat('fr-FR', { timeZone: cfg.tz, dateStyle: 'full', timeStyle: 'short' }).format(new Date(t.due_at))}${t.status === 'proposed' ? ' (à valider)' : ''}`);
       const dayFmt = new Intl.DateTimeFormat('fr-FR', { timeZone: cfg.tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
       const calendar = Array.from({ length: 15 }, (_, i) => `${i === 0 ? 'aujourd’hui' : i === 1 ? 'demain' : 'dans ' + i + ' jours'} = ${dayFmt.format(new Date(nowMs + i * 86400000))}`);
-      rdvCtx = { auto: cmodes.includes('rdvauto'), availability: settings.availability || '', upcoming, calendar };
+      rdvCtx = { auto: cmodes.includes('rdvauto') && !gameOn, availability: settings.availability || '', upcoming, calendar };
     }
     const msgs = [{
       role: 'system',
       content: autoReplySystemPrompt({
         name: profile.display_name, tone: settings.tone, rules: rules.map((r) => r.text),
-        now: localTimeString(cfg.tz), contact: contact.name, mode: contact.mode, note: contact.note, teaseFirst: Math.random() < 0.25, rdv: rdvCtx,
+        now: localTimeString(cfg.tz), contact: contact.name, mode: contact.mode, note: contact.note, teaseFirst: Math.random() < 0.25, rdv: rdvCtx, game: gameCtx,
       }),
     }];
     // Fusionne les messages consécutifs du même rôle (certains fournisseurs exigent l'alternance)
@@ -635,6 +663,7 @@ function createApp(cfg = loadConfig()) {
 
     let reply = null;
     let rdvOut = null;
+    let noteOut = null;
     let status = 'replied';
     let providerId = null;
     try {
@@ -670,6 +699,18 @@ function createApp(cfg = loadConfig()) {
           } else console.log('[rdv] date invalide ou hors limites, ignorée :', tag[0]);
         }
       }
+      // Mode jeu : message laissé par le contact -> tâche avec le résumé
+      if (gameCtx) {
+        const m = /\[MSG(!?):\s*([^\]]+)\]/i.exec(out);
+        if (m) {
+          out = out.replace(m[0], '').replace(/[ \t]+\n/g, '\n').trim() || 'C’est noté, je lui transmets.';
+          const summary = clampStr(m[2].trim(), 240);
+          try {
+            const [t] = await db.insert('tasks', { user_id: uid, title: `${m[1] ? '🚨 ' : '📩 '}${contact.name} : ${summary}`.slice(0, 300), status: 'confirmed', contact_name: contact.name });
+            noteOut = { id: t.id, title: t.title, urgent: !!m[1] };
+          } catch (e) { console.error('[jeu] tâche impossible', e.message); }
+        }
+      }
       if (!out || /\[NE_PAS_REPONDRE\]/i.test(out)) { status = 'skipped'; console.log(`[autoreply] pas de réponse (mode ${contact.mode}) pour « ${incoming.slice(0, 60)} »`); }
       else reply = out;
     } catch (e) {
@@ -679,7 +720,7 @@ function createApp(cfg = loadConfig()) {
     await db.insert('activity', {
       user_id: uid, app: contact.app, contact_name: contact.name, incoming, reply: reply || '', status, provider: providerId,
     }).catch((e) => console.error('[activity]', e.message));
-    return { reply, status, provider: providerId, ...(rdvOut ? { rdv: rdvOut } : {}) };
+    return { reply, status, provider: providerId, ...(rdvOut ? { rdv: rdvOut } : {}), ...(noteOut ? { note: noteOut } : {}) };
   });
 
   // ============ Fichiers (Cloudflare R2) ============

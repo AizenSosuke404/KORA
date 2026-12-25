@@ -60,12 +60,14 @@ const manifestPath = path.join(androidDir, 'app/src/main/AndroidManifest.xml');
 let m = fs.readFileSync(manifestPath, 'utf8');
 if (!m.includes(MARK)) {
   const perms = ['INTERNET', 'POST_NOTIFICATIONS', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_SPECIAL_USE', 'SYSTEM_ALERT_WINDOW',
-    'READ_CONTACTS', 'RECORD_AUDIO', 'RECEIVE_BOOT_COMPLETED', 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'WAKE_LOCK']
+    'READ_CONTACTS', 'RECORD_AUDIO', 'RECEIVE_BOOT_COMPLETED', 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'WAKE_LOCK', 'PACKAGE_USAGE_STATS']
     .filter((p) => !m.includes(`android.permission.${p}"`))
     .map((p) => `    <uses-permission android:name="android.permission.${p}" />`).join('\n');
   // Android 11+ : sans <queries>, getPackageInfo() ne voit pas les autres apps (liste « installée / non installée »).
   const pkgs = ['com.whatsapp', 'com.whatsapp.w4b', 'com.facebook.orca', 'org.telegram.messenger', 'org.telegram.messenger.web',
-    'com.google.android.apps.messaging', 'com.android.mms', 'com.samsung.android.messaging', 'com.kalchat.app']
+    'com.google.android.apps.messaging', 'com.android.mms', 'com.samsung.android.messaging', 'com.kalchat.app',
+    'com.dts.freefireth', 'com.dts.freefiremax', 'com.tencent.ig', 'com.pubg.imobile', 'com.activision.callofduty.shooter', 'com.mobile.legends',
+    'com.supercell.brawlstars', 'com.roblox.client', 'com.mojang.minecraftpe', 'jp.konami.pesam', 'com.miHoYo.GenshinImpact', 'com.supercell.clashroyale']
     .map((p) => `        <package android:name="${p}" />`).join('\n');
   const head = `    ${MARK}\n${perms}\n    <queries>\n        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>\n${pkgs}\n    </queries>\n\n    <application`;
   m = m.replace('<application', head);

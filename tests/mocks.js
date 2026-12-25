@@ -175,7 +175,7 @@ async function startAi() {
 
     let answer;
     if (/titre de 2 à 5 mots/.test(sys)) answer = 'Salut Kora';
-    else if (/Tu réponds à un message reçu/.test(sys)) answer = /urgent/i.test(lastText) ? '[NE_PAS_REPONDRE]' : /RDV_OK/.test(lastText) ? 'Parfait, c’est noté pour samedi.\n[RDV: ' + new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10) + ' 15:00 | café]' : 'D’accord, je suis là !';
+    else if (/Tu réponds à un message reçu/.test(sys)) answer = /urgent/i.test(lastText) ? '[NE_PAS_REPONDRE]' : /MSG_OK/.test(lastText) ? 'Je lui transmets.\n[MSG!: Maman demande de la rappeler vite]' : /RDV_OK/.test(lastText) ? 'Parfait, c’est noté pour samedi.\n[RDV: ' + new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10) + ' 15:00 | café]' : 'D’accord, je suis là !';
     else answer = `[${provider}] Voici ma réponse à: ${lastText.slice(0, 40)}`;
 
     if (!body.stream) return send(res, 200, { choices: [{ message: { role: 'assistant', content: answer } }] });

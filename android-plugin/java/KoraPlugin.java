@@ -71,6 +71,7 @@ public class KoraPlugin extends Plugin {
         r.put("serviceRunning", serviceRunning());
         r.put("overlayEnabled", p.overlayWanted());
         r.put("deviceLinked", !p.deviceToken().isEmpty());
+        r.put("usageAccess", KoraGames.hasUsageAccess(getContext()));
         call.resolve(r);
     }
 
@@ -148,6 +149,25 @@ public class KoraPlugin extends Plugin {
             JSONObject apps = appsObj == null ? null : new JSONObject(appsObj.toString());
             prefs().setConfig(call.getString("backendUrl"), call.getString("deviceToken"),
                     call.hasOption("autoReply") ? call.getBoolean("autoReply") : null, contacts, apps);
+            call.resolve();
+        } catch (Exception e) { call.reject("Configuration invalide : " + e.getMessage()); }
+    }
+
+    // ---- mode occupé automatique (détection d'un jeu au premier plan)
+    @PluginMethod public void openUsageAccess(PluginCall call) { open(call, new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); }
+
+    @PluginMethod
+    public void gameApps(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("apps", KoraGames.catalog(getContext()));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void syncGame(PluginCall call) {
+        try {
+            JSArray arr = call.getArray("pkgs");
+            prefs().setGame(call.hasOption("enabled") ? call.getBoolean("enabled") : null, arr == null ? null : new JSONArray(arr.toString()));
             call.resolve();
         } catch (Exception e) { call.reject("Configuration invalide : " + e.getMessage()); }
     }

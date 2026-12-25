@@ -73,6 +73,56 @@ export function mountHome(root) {
   const syncZen = () => { zenBtn.setAttribute('aria-pressed', String(!!state.settings.zen)); zenLabel.textContent = state.settings.zen ? 'Mode Zen : activé' : 'Mode Zen'; };
   syncZen();
 
+  // ---- Mode occupé : Kora prévient les contacts autorisés (en partie, en réunion, au volant…), prend leurs messages et leurs demandes de rendez-vous
+  const REASONS = [['game', 'En partie 🎮'], ['meeting', 'En réunion 💼'], ['drive', 'Au volant 🚗'], ['sleep', 'Je dors 😴'], ['prayer', 'En prière 🙏']];
+  const gameBox = h('div', { class: 'grow stack' });
+  let reason = 'game';
+  try { reason = localStorage.getItem('kora.busy.reason') || 'game'; } catch { /* sans stockage */ }
+  if (!REASONS.some(([k]) => k === reason)) reason = 'game';
+  const reasonLabel = (k) => (REASONS.find(([x]) => x === k) || REASONS[0])[1];
+  const gameActive = () => !!(state.settings.game_until && Date.parse(state.settings.game_until) > Date.now());
+  const setGame = (minutes) => saveSettings({ game_minutes: minutes, busy_reason: reason })
+    .then(() => toast(minutes ? 'Mode occupé activé : Kora répond à ta place aux contacts autorisés' : 'Mode occupé terminé', 'info')).catch(() => {});
+  function paintGame() {
+    const on = gameActive();
+    const until = on ? new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(state.settings.game_until)) : '';
+    const cur = on ? (state.settings.busy_reason || 'game') : reason;
+    gameBox.replaceChildren(
+      h('h2', { class: 'sec-title' }, icon('bolt'), ' Mode occupé ⏳'),
+      h('p', { class: 'muted small' }, on
+        ? `${reasonLabel(cur)} · actif jusqu’à ${until}. Kora prévient les contacts autorisés, note leurs messages dans Tâches et propose des rendez-vous.`
+        : 'Choisis ta situation puis une durée : Kora prévient les contacts autorisés, prend leurs messages et leurs demandes de rendez-vous.'),
+      on
+        ? h('button', { class: 'btn block', type: 'button', onClick: () => setGame(0) }, 'Terminer le mode occupé')
+        : [
+          h('div', { class: 'filters' }, REASONS.map(([k, l]) => h('button', { class: 'chip' + (reason === k ? ' on' : ''), type: 'button', 'aria-pressed': String(reason === k),
+            onClick: () => { reason = k; try { localStorage.setItem('kora.busy.reason', k); } catch { /* ignoré */ } paintGame(); } }, l))),
+          h('div', { class: 'filters' }, [['1 h', 60], ['2 h', 120], ['3 h', 180], ['Jusqu’à l’arrêt', 720]].map(([l, m]) =>
+            h('button', { class: 'chip small', type: 'button', onClick: () => setGame(m) }, `Activer ${l.toLowerCase()}`)))]);
+  }
+  paintGame();
+
+  // ---- Récap : messages laissés par les contacts (tâches 📩 / 🚨 non terminées)
+  const leftBox = h('div', { class: 'grow stack' });
+  const leftPanel = panel(leftBox);
+  leftPanel.hidden = true;
+  // le téléphone peut activer le mode occupé tout seul (jeu ouvert) : on relit les réglages
+  async function refreshBusy() {
+    try { const me = await api.get('/api/me'); if (!alive) return; state.settings = { ...state.settings, game_until: me.settings.game_until, busy_reason: me.settings.busy_reason }; paintGame(); } catch { /* ignoré */ }
+  }
+  async function loadLeft() {
+    try {
+      const { tasks } = await api.get('/api/tasks');
+      if (!alive) return;
+      const left = tasks.filter((t) => !t.done && /^(📩|🚨)/.test(t.title));
+      leftPanel.hidden = !left.length;
+      leftBox.replaceChildren(
+        h('div', { class: 'sec-head' }, h('h2', {}, icon('chat'), ` Messages laissés (${left.length})`),
+          h('button', { class: 'link', type: 'button', onClick: () => navigate('tasks') }, 'Voir tout')),
+        ...left.slice(0, 3).map((t) => h('p', { class: 'act-text' }, t.title)));
+    } catch { /* ignoré */ }
+  }
+
   const shortcut = (ic, label, onClick) => h('button', { class: 'shortcut', type: 'button', onClick }, h('span', { class: 'sc-ic' }, icon(ic)), h('span', {}, label));
 
   const view = h('section', { class: 'view home' },
@@ -104,6 +154,10 @@ export function mountHome(root) {
       tile('bolt', 'system', 'Système actif'),
       tile('check', 'tasks', 'Tâches en cours'),
       tile('hist', 'uptime', 'Temps actif')),
+
+    panel(gameBox),
+
+    leftPanel,
 
     panel(h('div', { class: 'grow' },
       h('div', { class: 'sec-head' },
@@ -149,11 +203,13 @@ export function mountHome(root) {
     }
   }
   load();
+  loadLeft();
+  refreshBusy();
   refreshPermissions().then(() => { if (alive) bellDot.hidden = !state.permMissing; });
   const unsub = subscribe((type) => {
-    if (type === 'settings') syncZen();
+    if (type === 'settings') { syncZen(); paintGame(); }
     if (type === 'permissions') bellDot.hidden = !state.permMissing;
   });
-  const timer = setInterval(load, 60000);
+  const timer = setInterval(() => { load(); loadLeft(); refreshBusy(); }, 60000);
   return () => { alive = false; clearInterval(timer); unsub(); };
 }

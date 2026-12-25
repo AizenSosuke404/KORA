@@ -1,7 +1,7 @@
 import * as api from '../api.js';
 import { native } from '../native.js';
 import { h, icon, sheet, toast, confirmDialog, promptDialog, fmtTime, copyText, appBadge } from '../ui.js';
-import { navigate, state, displayName, isAdmin, saveSettings, syncNative, refreshPermissions, subscribe, emit, getAppPrefs, setAppPref } from '../state.js';
+import { navigate, state, displayName, isAdmin, saveSettings, syncNative, refreshPermissions, subscribe, emit, getAppPrefs, setAppPref, getAutoGame, setAutoGame } from '../state.js';
 
 const THEMES = ['Sombre', 'Clair', 'Auto'];
 // Apps gérées par Kora (même liste que le plugin Android). Affichée telle quelle hors Android.
@@ -157,6 +157,42 @@ export function mountSettings(root, params = {}) {
     h('p', { class: 'muted small' }, 'Pour les contacts où tu as activé « Rendez-vous », Kora propose des créneaux dans tes disponibilités. Un rendez-vous confirmé apparaît dans Tâches et déclenche une alarme sur ton téléphone.'),
     h('label', { class: 'field' }, 'Mes disponibilités', avail),
     h('button', { class: 'btn primary', type: 'button', onClick: () => saveSettings({ availability: avail.value.trim() }).then(() => toast('Disponibilités enregistrées', 'info')).catch(() => {}) }, 'Enregistrer'));
+  // ---------- mode occupé automatique (jeu ouvert)
+  const gameBox = h('div', { class: 'stack' });
+  const gameCard = card(h('span', {}, icon('bolt'), ' Occupé automatique'), gameBox);
+  async function paintGame() {
+    if (!native.available) return;
+    const [st, apps] = await Promise.all([native.status(), native.gameApps()]);
+    if (!alive) return;
+    const cfg = getAutoGame();
+    const installed = apps.filter((a) => a.installed);
+    const sw = switchRow('Quand j’ouvre un jeu', 'Kora active le mode occupé toute seule tant qu’un des jeux choisis est ouvert, et le coupe 90 secondes après sa fermeture.', cfg.on,
+      async (v) => {
+        if (v && !(st && st.usageAccess)) { toast('Autorise d’abord l’accès aux statistiques d’utilisation.', 'info'); sw.set(false); return; }
+        const pkgs = cfg.pkgs.length ? cfg.pkgs : installed.map((a) => a.pkg);
+        try { await setAutoGame({ on: v, pkgs }); } catch (e) { toast(e.message, 'error'); }
+        paintGame();
+      });
+    gameBox.replaceChildren(
+      h('p', { class: 'muted small' }, 'Les contacts qui ont « Mode occupé » activé reçoivent alors la réponse « en partie ». Un mode occupé que tu lances toi-même n’est jamais écrasé.'),
+      h('div', { class: 'set-row' },
+        h('span', { class: 'dot ' + (st && st.usageAccess ? 'ok' : 'warn') }),
+        h('div', { class: 'grow' }, h('strong', {}, 'Accès aux statistiques d’utilisation'), h('p', { class: 'muted small' }, 'Permet à Kora de savoir quelle app est au premier plan. Rien n’est envoyé à part « jeu ouvert / fermé ».')),
+        st && st.usageAccess ? h('span', { class: 'tagpill' }, 'OK')
+          : h('button', { class: 'btn small', type: 'button', onClick: () => native.openUsageAccess().catch((e) => toast(e.message, 'error')) }, 'Ouvrir')),
+      sw.el,
+      h('h3', { class: 'sec' }, 'Jeux surveillés'),
+      ...(installed.length ? installed.map((a) => {
+        const on = cfg.pkgs.includes(a.pkg);
+        return h('label', { class: 'set-row' }, h('input', { type: 'checkbox', checked: on, onChange: async (e) => {
+          const cur = getAutoGame().pkgs.filter((x) => x !== a.pkg);
+          if (e.target.checked) cur.push(a.pkg);
+          try { await setAutoGame({ pkgs: cur }); } catch (ex) { toast(ex.message, 'error'); }
+        } }), h('span', { class: 'grow' }, a.name));
+      }) : [h('p', { class: 'muted small' }, 'Aucun jeu de la liste (Free Fire, PUBG, Call of Duty Mobile, Mobile Legends…) n’est installé.')]));
+  }
+  paintGame();
+
   const memories = card(h('span', {}, icon('layers'), ' Mémoire'),
     h('p', { class: 'muted small' }, 'Ce que Kora sait de toi. Utilisée dans le chat uniquement, jamais dans les réponses aux contacts.'),
     ...listEditor('memories', 'content', 'Nouveau souvenir', 'Retenir une information…'));
@@ -278,6 +314,7 @@ export function mountSettings(root, params = {}) {
     { id: 'look', title: 'Apparence', hint: () => `Thème ${String(state.settings.theme || '').toLowerCase()}`, icon: 'moon', el: appearance },
     { id: 'ai', title: 'Intelligence', hint: () => 'Modèle, ton, fuseau horaire', icon: 'bolt', el: ai },
     { id: 'rules', title: 'Règles de Kora', hint: () => 'Ce que Kora peut ou ne peut pas faire', icon: 'check', el: rules },
+    { id: 'autogame', title: 'Occupé automatique', hint: () => (getAutoGame().on ? 'Activé : jeux surveillés' : 'Détecte quand tu ouvres un jeu'), icon: 'bolt', el: gameCard, native: true },
     { id: 'rdv', title: 'Rendez-vous', hint: () => (state.settings.availability ? 'Disponibilités définies' : 'Tes disponibilités pour Kora'), icon: 'task', el: rdvCard },
     { id: 'memory', title: 'Mémoire', hint: () => 'Ce que Kora retient de toi', icon: 'layers', el: memories },
     { id: 'data', title: 'Données & stockage', hint: () => 'Espace utilisé, nettoyage', icon: 'trash', el: dataCard },
@@ -307,7 +344,7 @@ export function mountSettings(root, params = {}) {
 
   paintPerms(); paintApps(); paintLog(); loadDevices(); loadUsage();
   const unsub = subscribe((t) => { if (t === 'settings') { auto.set(state.settings.auto_reply); zen.set(state.settings.zen); } });
-  const onVis = () => { if (!document.hidden) { paintPerms(); paintApps(); } };
+  const onVis = () => { if (!document.hidden) { paintPerms(); paintApps(); paintGame(); } };
   document.addEventListener('visibilitychange', onVis);
   return () => { alive = false; unsub(); document.removeEventListener('visibilitychange', onVis); };
 }

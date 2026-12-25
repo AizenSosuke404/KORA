@@ -525,6 +525,42 @@ test('rendez-vous : à valider ou automatique selon le contact', async () => {
   assert.equal(zonedToUtc(2026, 12, 12, 15, 0, 'Europe/Paris'), Date.UTC(2026, 11, 12, 14, 0));
 });
 
+test('mode jeu : message transmis en tâche, réservé aux contacts autorisés, durée limitée', async () => {
+  await api('POST', '/api/contacts', { token: A, body: { name: 'Pote Jeu', app: 'WhatsApp', mode: 'game' } });
+  await api('POST', '/api/contacts', { token: A, body: { name: 'Daron', app: 'WhatsApp' } });
+  for (const n of ['Pote Jeu', 'Daron']) await api('PATCH', `/api/contacts/${sb.table('contacts').find((c) => c.name === n).id}`, { token: A, body: { auto_reply: true } });
+  await api('PATCH', '/api/settings', { token: A, body: { auto_reply: true, game_minutes: 90, busy_reason: 'meeting' } });
+  const until = Date.parse(sb.table('settings').find((x) => x.game_until).game_until);
+  assert.ok(until > Date.now() + 85 * 60000 && until < Date.now() + 95 * 60000);
+  const r = await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Pote Jeu', text: 'MSG_OK rappelle moi' } });
+  assert.ok(!/\[MSG/.test(r.json.reply));
+  assert.match(ai.calls.at(-1).body.messages[0].content, /MODE OCCUPÉ.*en réunion/);
+  assert.equal(r.json.note.urgent, true);
+  assert.equal((await api('PATCH', '/api/settings', { token: A, body: { busy_reason: 'inconnu' } })).status, 400);
+  assert.match(sb.table('tasks').find((t) => t.contact_name === 'Pote Jeu').title, /^🚨 Pote Jeu : Maman demande/);
+  // le Daron (sans l'option) n'est pas concerné
+  const d = await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Daron', text: 'MSG_OK salut' } });
+  assert.doesNotMatch(ai.calls.at(-1).body.messages[0].content, /MODE OCCUPÉ/);
+  assert.equal(d.json.note, undefined);
+  // une seule annonce par contact : la 2e réponse reçoit la consigne « déjà prévenu »
+  await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Pote Jeu', text: 'ok tu es là ?' } });
+  assert.match(ai.calls.at(-1).body.messages[0].content, /DÉJÀ prévenu/);
+  // mode occupé automatique (jeton appareil / session) : bail de 15 min, n'écrase pas un mode manuel
+  await api('PATCH', '/api/settings', { token: A, body: { game_minutes: 0 } });
+  const au = await api('POST', '/api/busy/auto', { token: A, body: { active: true } });
+  assert.equal(au.json.active, true);
+  const st = sb.table('settings').find((x) => x.busy_auto);
+  assert.ok(Date.parse(st.game_until) > Date.now() + 10 * 60000 && Date.parse(st.game_until) < Date.now() + 16 * 60000);
+  assert.equal((await api('POST', '/api/busy/auto', { token: A, body: { active: false } })).json.active, false);
+  assert.ok(!sb.table('settings').find((x) => x.busy_auto));
+  await api('PATCH', '/api/settings', { token: A, body: { game_minutes: 60 } });
+  assert.equal((await api('POST', '/api/busy/auto', { token: A, body: { active: true } })).json.manual, true);
+  // fin du mode jeu
+  await api('PATCH', '/api/settings', { token: A, body: { game_minutes: 0 } });
+  await api('POST', '/api/autoreply', { token: A, body: { app: 'WhatsApp', contact: 'Pote Jeu', text: 'salut' } });
+  assert.doesNotMatch(ai.calls.at(-1).body.messages[0].content, /MODE OCCUPÉ/);
+});
+
 test('contacts : import multi-applications, modes par contact, tout couper', async () => {
   const bulk = await api('POST', '/api/contacts/bulk', { token: A, body: { apps: ['WhatsApp', 'SMS', ' '], contacts: [{ name: 'Zoé Mode', phone: '0700000001' }, { name: 'Zoé Mode' }] } });
   assert.equal(bulk.json.added, 2); // 1 contact x 2 apps (le doublon est ignoré)

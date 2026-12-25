@@ -246,3 +246,7 @@ alter table public.tasks add column if not exists due_at timestamptz;
 alter table public.tasks add column if not exists status text not null default 'confirmed';
 alter table public.tasks add column if not exists contact_name text;
 alter table public.settings add column if not exists availability text;
+alter table public.settings add column if not exists game_until timestamptz;
+alter table public.settings add column if not exists busy_reason text;
+alter table public.settings add column if not exists busy_since timestamptz;
+alter table public.settings add column if not exists busy_auto boolean not null default false;

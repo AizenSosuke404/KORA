@@ -48,6 +48,13 @@ final class KoraApi {
                         p.log("Rendez-vous " + (ok ? "confirmé" : "proposé (à valider dans Tâches)") + " : " + title);
                     } catch (Exception e) { p.log("Rendez-vous : lecture impossible (" + e.getMessage() + ")"); }
                 }
+                JSONObject note = r.optJSONObject("note");
+                if (note != null) {
+                    boolean urgent = note.optBoolean("urgent", false);
+                    String t = note.optString("title", "Message laissé");
+                    KoraReminders.notifyNow(p.ctx, urgent ? "Message urgent" : "Message laissé pendant ta partie", t, (int) (System.currentTimeMillis() % 100000));
+                    p.log("Message transmis dans Tâches : " + t);
+                }
                 String reply = r.isNull("reply") ? null : r.optString("reply", null);
                 if (reply == null || reply.trim().isEmpty()) {
                     p.log("Serveur Kora : pas de réponse · " + r.optString("status", "?") + (r.has("reason") ? " : " + r.optString("reason") : ""));
@@ -59,6 +66,23 @@ final class KoraApi {
     }
 
     /** Réveille le serveur gratuit (best effort). */
+    /** Signale au serveur qu'un jeu est (ou n'est plus) ouvert. Retourne true si le serveur a répondu. */
+    static boolean busy(KoraPrefs p, boolean active) {
+        try {
+            if (p.backendUrl().isEmpty() || p.deviceToken().isEmpty()) return false;
+            HttpURLConnection c = (HttpURLConnection) new URL(p.backendUrl() + "/api/busy/auto").openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(10000); c.setReadTimeout(40000);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("Authorization", "Bearer " + p.deviceToken());
+            c.setDoOutput(true);
+            try (OutputStream o = c.getOutputStream()) { o.write(("{\"active\":" + active + "}").getBytes(StandardCharsets.UTF_8)); }
+            int code = c.getResponseCode(); c.disconnect();
+            if (code >= 400) p.log("Mode occupé automatique : le serveur a répondu HTTP " + code);
+            return code < 400;
+        } catch (Exception e) { p.log("Mode occupé automatique : " + e.getMessage()); return false; }
+    }
+
     static void ping(KoraPrefs p) {
         try {
             if (p.backendUrl().isEmpty()) return;

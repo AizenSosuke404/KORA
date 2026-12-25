@@ -43,6 +43,7 @@ public class KoraService extends Service {
             try { NotificationListenerService.requestRebind(new ComponentName(this, KoraNotificationListener.class)); } catch (Exception ignored) { }
         }
         new Thread(() -> KoraApi.ping(new KoraPrefs(this))).start();
+        KoraGames.start(getApplicationContext());
         return START_STICKY;
     }
 

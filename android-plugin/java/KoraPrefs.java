@@ -16,6 +16,15 @@ final class KoraPrefs {
     JSONArray reminders() { try { return new JSONArray(sp.getString("reminders", "[]")); } catch (Exception e) { return new JSONArray(); } }
     void setReminders(JSONArray a) { sp.edit().putString("reminders", a == null ? "[]" : a.toString()).apply(); }
 
+    boolean autoGame() { return sp.getBoolean("autoGame", false); }
+    JSONArray gamePkgs() { try { return new JSONArray(sp.getString("gamePkgs", "[]")); } catch (Exception e) { return new JSONArray(); } }
+    void setGame(Boolean on, JSONArray pkgs) {
+        SharedPreferences.Editor e = sp.edit();
+        if (on != null) e.putBoolean("autoGame", on);
+        if (pkgs != null) e.putString("gamePkgs", pkgs.toString());
+        e.apply();
+    }
+
     String backendUrl() { return sp.getString("backendUrl", ""); }
     String deviceToken() { return sp.getString("deviceToken", ""); }
     boolean autoReply() { return sp.getBoolean("autoReply", false); }

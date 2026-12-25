@@ -57,6 +57,11 @@ export const native = {
   // { backendUrl, deviceToken?, autoReply, contacts:[{name,app,phone}], apps:{ WhatsApp:true, SMS:false } }
   syncConfig: (cfg) => call('syncConfig', cfg),
 
+  // Mode occupé automatique (jeu ouvert) : accès « statistiques d'utilisation », liste des jeux, config
+  openUsageAccess: () => call('openUsageAccess'),
+  async gameApps() { if (!plugin) return []; try { return (await plugin.gameApps()).apps || []; } catch { return []; } },
+  syncGame: (cfg) => call('syncGame', cfg),
+
   // Rappels de rendez-vous : [{ id, at (ms), title }] — le téléphone programme une alarme pour chacun
   syncReminders: (items) => call('syncReminders', { items }),
 
